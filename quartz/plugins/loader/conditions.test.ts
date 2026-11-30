@@ -51,3 +51,25 @@ describe("has-backlinks condition", () => {
     assert.strictEqual(hasBacklinks({ fileData: { slug: "a" } } as unknown as Props), false)
   })
 })
+
+describe("is-index condition", () => {
+  test("is registered as a built-in condition", () => {
+    assert.ok(getCondition("is-index"))
+  })
+
+  test("true for index slug and false for non-index slugs", () => {
+    const pred = getCondition("is-index")!
+    assert.strictEqual(
+      pred({ fileData: { slug: "index" } } as unknown as QuartzComponentProps),
+      true,
+    )
+    assert.strictEqual(
+      pred({ fileData: { slug: "notes/index" } } as unknown as QuartzComponentProps),
+      false,
+    )
+    assert.strictEqual(
+      pred({ fileData: { slug: "prologue" } } as unknown as QuartzComponentProps),
+      false,
+    )
+  })
+})

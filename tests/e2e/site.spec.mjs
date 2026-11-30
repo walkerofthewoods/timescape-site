@@ -51,6 +51,35 @@ async function trackPageHealth(page, baseURL) {
   }
 }
 
+async function assertToolbarAligned(page) {
+  const searchButton = page.locator(".search-button")
+  const darkmodeButton = page.locator("button.darkmode")
+  const darkmodeIcon = darkmodeButton.locator("svg:visible")
+
+  await expect(searchButton).toBeVisible()
+  await expect(darkmodeButton).toBeVisible()
+  await expect(darkmodeIcon).toHaveCount(1)
+
+  const searchBox = await searchButton.boundingBox()
+  const darkmodeBox = await darkmodeButton.boundingBox()
+  const iconBox = await darkmodeIcon.boundingBox()
+
+  expect(searchBox).not.toBeNull()
+  expect(darkmodeBox).not.toBeNull()
+  expect(iconBox).not.toBeNull()
+
+  expect(Math.abs(searchBox.y - darkmodeBox.y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(searchBox.height - darkmodeBox.height)).toBeLessThanOrEqual(1)
+
+  const buttonCenterX = darkmodeBox.x + darkmodeBox.width / 2
+  const buttonCenterY = darkmodeBox.y + darkmodeBox.height / 2
+  const iconCenterX = iconBox.x + iconBox.width / 2
+  const iconCenterY = iconBox.y + iconBox.height / 2
+
+  expect(Math.abs(iconCenterX - buttonCenterX)).toBeLessThanOrEqual(1)
+  expect(Math.abs(iconCenterY - buttonCenterY)).toBeLessThanOrEqual(1)
+}
+
 test("homepage, explorer sidebar, and SPA navigation work without errors", async ({
   page,
   baseURL,
@@ -60,13 +89,26 @@ test("homepage, explorer sidebar, and SPA navigation work without errors", async
 
   expect(response?.status()).toBe(200)
   await expect(page.locator("h1.article-title")).toHaveText("The Timescape")
-  await expect(page.locator(".explorer-ul a").first()).toBeVisible()
+  await expect(page.locator("article a")).toHaveCount(0)
+  await expect(page.locator(".explorer button.desktop-explorer")).toBeHidden()
+  await assertToolbarAligned(page)
 
-  const journalsLink = page.locator("article").getByRole("link", { name: "Session Journals" })
-  await expect(journalsLink).toHaveAttribute("href", /campaigns\/the-condemned\/session-journals\//)
-  await journalsLink.click()
+  const firstFolderButton = page.locator(".explorer-ul .folder-button").first()
+  await expect(firstFolderButton).toBeVisible()
+  const firstFolderOuter = page.locator(".explorer-ul .folder-outer").first()
+  await firstFolderButton.click()
+  await expect(firstFolderOuter).toHaveClass(/\bopen\b/)
+  await expect(page.locator("h1.article-title")).toHaveText("The Timescape")
 
-  await expect(page.locator("h1.article-title")).toHaveText("Session Journals")
+  const recentNotes = page.locator(".recent-notes")
+  await expect(recentNotes).toBeVisible()
+  const firstRecentLink = recentNotes.locator(".recent-li a.internal").first()
+  await expect(firstRecentLink).toBeVisible()
+  const firstRecentTitle = (await firstRecentLink.innerText()).trim()
+  await firstRecentLink.click()
+
+  await expect(page.locator("h1.article-title")).toHaveText(firstRecentTitle)
+  await expect(page.locator(".recent-notes")).toHaveCount(0)
   health.assertClean()
 })
 
@@ -140,6 +182,7 @@ test("Vasloria map fits a mobile viewport", async ({ page, baseURL }) => {
   const health = await trackPageHealth(page, baseURL)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("atlas-of-time/maps/vasloria", { waitUntil: "domcontentloaded" })
+  await assertToolbarAligned(page)
 
   const map = page.locator(".ttrpg-map-root")
   await expect(map).toBeVisible()

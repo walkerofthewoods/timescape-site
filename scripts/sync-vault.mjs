@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import {
   existsSync,
   mkdirSync,
@@ -6,6 +7,7 @@ import {
   rmdirSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs"
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
@@ -782,6 +784,77 @@ function pruneEmptyDirectories(directory, rootDirectory) {
   }
 }
 
+export function readVaultGitTimestamps(vaultDirectory, playerFacingDirName) {
+  const commitTimes = new Map()
+  const dirtyPaths = new Set()
+
+  const inside = spawnSync("git", ["-C", vaultDirectory, "rev-parse", "--is-inside-work-tree"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  })
+  if (inside.status !== 0 || inside.stdout.trim() !== "true") {
+    return { commitTimes, dirtyPaths }
+  }
+
+  const statusResult = spawnSync(
+    "git",
+    ["-C", vaultDirectory, "status", "--porcelain", "-uall", "-z", "--", playerFacingDirName],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  )
+  if (statusResult.status === 0 && statusResult.stdout) {
+    const tokens = statusResult.stdout.split("\0")
+    for (let i = 0; i < tokens.length; i++) {
+      const entry = tokens[i]
+      if (!entry || entry.length < 4) continue
+      const xy = entry.slice(0, 2)
+      const filePath = entry.slice(3).replaceAll("\\", "/")
+      if (filePath) dirtyPaths.add(filePath)
+      if (xy.includes("R") || xy.includes("C")) {
+        const oldPath = tokens[++i]?.replaceAll("\\", "/")
+        if (oldPath) dirtyPaths.add(oldPath)
+      }
+    }
+  }
+
+  const logResult = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.quotepath=false",
+      "-C",
+      vaultDirectory,
+      "log",
+      "--format=__COMMIT__%ct",
+      "--name-only",
+      "-z",
+      "--",
+      playerFacingDirName,
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  )
+  if (logResult.status === 0 && logResult.stdout) {
+    let currentTimeMs
+    for (const token of logResult.stdout.split("\0")) {
+      if (!token) continue
+      for (const rawLine of token.split(/\r?\n/)) {
+        const line = rawLine.trim()
+        if (!line) continue
+        if (line.startsWith("__COMMIT__")) {
+          const seconds = Number(line.slice("__COMMIT__".length))
+          currentTimeMs = Number.isFinite(seconds) ? seconds * 1000 : undefined
+        } else if (currentTimeMs !== undefined) {
+          const filePath = line.replaceAll("\\", "/")
+          if (!commitTimes.has(filePath)) {
+            commitTimes.set(filePath, currentTimeMs)
+          }
+        }
+      }
+    }
+  }
+
+  return { commitTimes, dirtyPaths }
+}
+
 export function syncVault({
   vaultDirectory,
   contentDirectory = process.env.TIMESCAPE_CONTENT_DIR
@@ -883,6 +956,8 @@ export function syncVault({
     copiedExtraAssets++
   }
 
+  const { commitTimes, dirtyPaths } = readVaultGitTimestamps(resolvedVault, playerFacingDirName)
+
   mkdirSync(resolvedContent, { recursive: true })
 
   for (const [relPosix, sourcePath] of desiredFiles) {
@@ -894,15 +969,29 @@ export function syncVault({
           "utf8",
         )
       : readFileSync(sourcePath)
+    const vaultRelPosix = isWithinDirectory(sourcePath, resolvedVault)
+      ? relative(resolvedVault, sourcePath).replaceAll("\\", "/")
+      : null
+    const gitTimeMs =
+      vaultRelPosix && !dirtyPaths.has(vaultRelPosix) ? commitTimes.get(vaultRelPosix) : undefined
+    const targetMtime = gitTimeMs !== undefined ? new Date(gitTimeMs) : statSync(sourcePath).mtime
+
     if (existsSync(destPath)) {
-      if (statSync(destPath).isFile()) {
-        if (readFileSync(destPath).equals(sourceBytes)) continue
+      const existingStat = statSync(destPath)
+      if (existingStat.isFile()) {
+        if (readFileSync(destPath).equals(sourceBytes)) {
+          if (gitTimeMs !== undefined && Math.abs(existingStat.mtimeMs - gitTimeMs) > 1000) {
+            utimesSync(destPath, targetMtime, targetMtime)
+          }
+          continue
+        }
       } else {
         rmSync(destPath, { recursive: true, force: true })
       }
     }
     mkdirSync(dirname(destPath), { recursive: true })
     writeFileSync(destPath, sourceBytes)
+    utimesSync(destPath, targetMtime, targetMtime)
   }
 
   for (const existingFile of walkFiles(resolvedContent, { skipDotDirectories: false })) {

@@ -693,3 +693,71 @@ test("sync-vault CLI executes local Obsidian pre-sync without top-level await de
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault preserves vault git commit timestamps for clean files and source mtime for dirty files", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Test Author",
+      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_COMMITTER_NAME: "Test Committer",
+      GIT_COMMITTER_EMAIL: "test@example.com",
+    }
+    const runGit = (args, dateIso) => {
+      const res = spawnSync("git", ["-C", vault, ...args], {
+        encoding: "utf8",
+        env: dateIso
+          ? { ...gitEnv, GIT_AUTHOR_DATE: dateIso, GIT_COMMITTER_DATE: dateIso }
+          : gitEnv,
+      })
+      assert.equal(res.status, 0, res.stderr)
+    }
+
+    runGit(["init"])
+    writeFixtureFile(vault, "z_player_facing/Older.md", "---\npublish: true\n---\nOlder note\n")
+    runGit(["add", "z_player_facing/Older.md"])
+    runGit(["commit", "-m", "older"], "2026-01-10T12:00:00Z")
+
+    writeFixtureFile(vault, "z_player_facing/Newer.md", "---\npublish: true\n---\nNewer note\n")
+    runGit(["add", "z_player_facing/Newer.md"])
+    runGit(["commit", "-m", "newer"], "2026-02-15T18:30:00Z")
+
+    // Dirty uncommitted modification should use the filesystem mtime instead of commit date
+    const dirtySource = writeFixtureFile(
+      vault,
+      "z_player_facing/Dirty.md",
+      "---\npublish: true\n---\nInitial\n",
+    )
+    runGit(["add", "z_player_facing/Dirty.md"])
+    runGit(["commit", "-m", "dirty base"], "2025-12-01T00:00:00Z")
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Dirty.md",
+      "---\npublish: true\n---\nUncommitted edit\n",
+    )
+    const dirtyTime = new Date("2026-03-20T09:15:00Z")
+    utimesSync(dirtySource, dirtyTime, dirtyTime)
+
+    syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.equal(
+      Math.round(statSync(join(content, "Older.md")).mtimeMs / 1000),
+      Math.floor(Date.parse("2026-01-10T12:00:00Z") / 1000),
+    )
+    assert.equal(
+      Math.round(statSync(join(content, "Newer.md")).mtimeMs / 1000),
+      Math.floor(Date.parse("2026-02-15T18:30:00Z") / 1000),
+    )
+    assert.equal(
+      Math.round(statSync(join(content, "Dirty.md")).mtimeMs / 1000),
+      Math.floor(dirtyTime.getTime() / 1000),
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

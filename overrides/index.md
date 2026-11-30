@@ -3,7 +3,4 @@ title: The Timescape
 publish: true
 ---
 
-- [Atlas of Time](<Atlas of Time/Atlas of Time.md>)
-- [Maps](<Atlas of Time/Maps/Maps.md>)
-- [Campaigns](Campaigns/Campaigns.md)
-- [Session Journals](<Campaigns/The Condemned/Session Journals/>)
+Welcome to **The Timescape** campaign home. Browse campaigns, locations, factions, maps, and session journals from the menu or search bar, or jump into the latest updates below.
