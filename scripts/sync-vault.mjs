@@ -551,6 +551,94 @@ function parseMarkdownBlocks(sourceMarkdown) {
   }
 }
 
+export const GM_LAYER_PATTERN = /(?:^|[-_\s])gm(?:[-_\s]|$)/i
+
+export function normalizeMapIconKey(key) {
+  if (typeof key !== "string" || !key) return key
+  if (/^pin[A-Z]/.test(key)) {
+    return key.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
+  }
+  return key
+}
+
+export function isHiddenOrGmLayer(layer) {
+  if (!layer || typeof layer !== "object") return false
+  if (layer.visible === false) return true
+  const id = String(layer.id ?? "")
+  const name = String(layer.name ?? "")
+  return GM_LAYER_PATTERN.test(id) || GM_LAYER_PATTERN.test(name)
+}
+
+export function sanitizeMarkerDataForPlayers(markerData) {
+  if (!markerData || typeof markerData !== "object" || Array.isArray(markerData)) {
+    return markerData
+  }
+
+  const sanitized = { ...markerData }
+  delete sanitized.secondScreen
+
+  const hiddenMarkerLayers = new Set()
+  if (Array.isArray(markerData.layers)) {
+    sanitized.layers = markerData.layers.filter((layer) => {
+      if (isHiddenOrGmLayer(layer)) {
+        if (layer?.id != null) hiddenMarkerLayers.add(String(layer.id))
+        return false
+      }
+      return true
+    })
+  }
+
+  if (Array.isArray(markerData.markers)) {
+    sanitized.markers = markerData.markers
+      .filter((marker) => {
+        if (!marker || typeof marker !== "object") return false
+        const layerId = String(marker.layer ?? "")
+        return !hiddenMarkerLayers.has(layerId) && !GM_LAYER_PATTERN.test(layerId)
+      })
+      .map((marker) =>
+        typeof marker.iconKey === "string"
+          ? { ...marker, iconKey: normalizeMapIconKey(marker.iconKey) }
+          : marker,
+      )
+  }
+
+  if (markerData.pinSizeOverrides && typeof markerData.pinSizeOverrides === "object") {
+    const normalizedOverrides = {}
+    for (const [key, value] of Object.entries(markerData.pinSizeOverrides)) {
+      normalizedOverrides[normalizeMapIconKey(key)] = value
+    }
+    sanitized.pinSizeOverrides = normalizedOverrides
+  }
+
+  const hiddenDrawLayers = new Set()
+  if (Array.isArray(markerData.drawLayers)) {
+    sanitized.drawLayers = markerData.drawLayers.filter((layer) => {
+      if (isHiddenOrGmLayer(layer)) {
+        if (layer?.id != null) hiddenDrawLayers.add(String(layer.id))
+        return false
+      }
+      return true
+    })
+  }
+
+  if (Array.isArray(markerData.drawings)) {
+    sanitized.drawings = markerData.drawings.filter((drawing) => {
+      if (!drawing || typeof drawing !== "object") return false
+      if (drawing.visible === false) return false
+      const layerId = String(drawing.layerId ?? "")
+      return !hiddenDrawLayers.has(layerId) && !GM_LAYER_PATTERN.test(layerId)
+    })
+  }
+
+  for (const key of ["textLayers", "grids", "overlays"]) {
+    if (Array.isArray(markerData[key])) {
+      sanitized[key] = markerData[key].filter((entry) => !isHiddenOrGmLayer(entry))
+    }
+  }
+
+  return sanitized
+}
+
 function extractMarkerDataAssetRefs(data) {
   const refs = []
   if (!data || typeof data !== "object") return refs
@@ -937,10 +1025,16 @@ export function syncVault({
     }
   }
 
+  const sanitizedMarkerBytes = new Map()
   for (const markerFile of resolvedMarkers.keys()) {
     try {
-      const markerData = JSON.parse(readFileSync(markerFile, "utf8"))
-      for (const ref of extractMarkerDataAssetRefs(markerData)) {
+      const parsedMarkerData = JSON.parse(readFileSync(markerFile, "utf8"))
+      const sanitizedMarkerData = sanitizeMarkerDataForPlayers(parsedMarkerData)
+      sanitizedMarkerBytes.set(
+        markerFile,
+        Buffer.from(`${JSON.stringify(sanitizedMarkerData, null, 2)}\n`, "utf8"),
+      )
+      for (const ref of extractMarkerDataAssetRefs(sanitizedMarkerData)) {
         recordResolution(resolveAssetPath(ref, markerFile, context), false)
       }
     } catch {
@@ -968,7 +1062,7 @@ export function syncVault({
           rewritePlayerFacingLinks(readFileSync(sourcePath, "utf8"), playerFacingDirName),
           "utf8",
         )
-      : readFileSync(sourcePath)
+      : (sanitizedMarkerBytes.get(sourcePath) ?? readFileSync(sourcePath))
     const vaultRelPosix = isWithinDirectory(sourcePath, resolvedVault)
       ? relative(resolvedVault, sourcePath).replaceAll("\\", "/")
       : null

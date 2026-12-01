@@ -3,7 +3,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { fixMapAssetPaths, prefixMapAssetUrls } from "./fix-map-asset-paths.mjs"
+import {
+  buildSlugResolver,
+  fixMapAssetPaths,
+  prefixMapAssetUrls,
+  slugifyLinkTarget,
+} from "./fix-map-asset-paths.mjs"
 
 function mapHtml(url, { sourcePath, bodyAttrs = "" } = {}) {
   const image = { url }
@@ -81,4 +86,84 @@ test("fixMapAssetPaths handles both valueless and valued data-basepath attribute
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("prefixMapAssetUrls resolves published marker links, strips unpublished links, and normalizes camelCase pins", () => {
+  const resolveMarkerHref = buildSlugResolver(
+    {
+      index: { slug: "index" },
+      "campaigns/the-condemned/locations/capital/index": {
+        slug: "campaigns/the-condemned/locations/capital/index",
+      },
+      "campaigns/the-delian-tomb/locations/broadhurst": {
+        slug: "campaigns/the-delian-tomb/locations/broadhurst",
+      },
+      "campaigns/the-delian-tomb/locations/vasloria": {
+        slug: "campaigns/the-delian-tomb/locations/vasloria",
+      },
+      "atlas-of-time/maps/vasloria": { slug: "atlas-of-time/maps/vasloria" },
+    },
+    "/timescape-site",
+  )
+
+  assert.equal(
+    slugifyLinkTarget("Campaigns/The Condemned/Locations/Capital/Capital").slugPath,
+    "campaigns/the-condemned/locations/capital/index",
+  )
+
+  const encodedCfg = JSON.stringify({
+    resolvedImageUrls: [{ url: "/z_Assets/Timescape.jpg" }],
+  })
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+  const encodedData = JSON.stringify({
+    markers: [
+      {
+        id: "m1",
+        iconKey: "pinRed",
+        link: "Campaigns/The Condemned/Locations/Capital/Capital",
+        tooltip: "Capital",
+      },
+      {
+        id: "m2",
+        iconKey: "pinBlue",
+        link: "Broadhurst#Harbor",
+        tooltip: "Broadhurst",
+      },
+      {
+        id: "m3",
+        iconKey: "pinGreen",
+        link: "Campaigns/Secret GM Hideout",
+        tooltip: "Unpublished Pin",
+      },
+    ],
+    pinSizeOverrides: { pinRed: 40 },
+  })
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+
+  const html = `<html lang="en"><body data-basepath="/timescape-site"><div data-qz-ttrpg-map-cfg="${encodedCfg}" data-qz-ttrpg-map-data="${encodedData}"></div></body></html>`
+  const output = prefixMapAssetUrls(html, "/timescape-site", { resolveMarkerHref })
+
+  const encodedOutData = output.match(/data-qz-ttrpg-map-data="([^"]*)"/)?.[1]
+  assert.ok(encodedOutData)
+  const outData = JSON.parse(encodedOutData.replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
+
+  assert.equal(outData.markers[0].iconKey, "pin-red")
+  assert.equal(
+    outData.markers[0].resolvedHref,
+    "/timescape-site/campaigns/the-condemned/locations/capital/",
+  )
+  assert.equal("link" in outData.markers[0], false)
+
+  assert.equal(outData.markers[1].iconKey, "pin-blue")
+  assert.equal(
+    outData.markers[1].resolvedHref,
+    "/timescape-site/campaigns/the-delian-tomb/locations/broadhurst#harbor",
+  )
+
+  assert.equal(outData.markers[2].iconKey, "pin-green")
+  assert.equal("resolvedHref" in outData.markers[2], false)
+  assert.equal("link" in outData.markers[2], false)
+  assert.deepEqual(outData.pinSizeOverrides, { "pin-red": 40 })
 })

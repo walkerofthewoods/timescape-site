@@ -51,6 +51,7 @@ import {
   cacheFile,
   cwd,
 } from "./constants.js"
+import { fixMapAssetPaths } from "../../scripts/fix-map-asset-paths.mjs"
 
 /**
  * Resolve content directory path
@@ -408,6 +409,19 @@ export async function handleBuild(argv) {
   })
 
   const buildMutex = new Mutex()
+  const postProcessMaps = async () => {
+    const release = await buildMutex.acquire()
+    try {
+      const updated = await fixMapAssetPaths(path.resolve(argv.output))
+      if (updated > 0) {
+        console.log(styleText("gray", `Updated map asset paths in ${updated} HTML file(s).`))
+      }
+    } catch (err) {
+      console.error(styleText("red", "Failed to post-process map asset paths:"), err)
+    } finally {
+      release()
+    }
+  }
   let lastBuildMs = 0
   let cleanupBuild = null
   const build = async (clientRefresh) => {
@@ -451,7 +465,15 @@ export async function handleBuild(argv) {
     const { default: buildQuartz } = await import(`../../${buildCacheFile}?update=${randomUUID()}`)
     // ^ this import is relative, so base "cacheFile" path can't be used
 
-    cleanupBuild = await buildQuartz(argv, buildMutex, clientRefresh)
+    const onIncrementalRefresh = argv.serve
+      ? () => {
+          void postProcessMaps().then(clientRefresh)
+        }
+      : clientRefresh
+    cleanupBuild = await buildQuartz(argv, buildMutex, onIncrementalRefresh)
+    if (argv.serve) {
+      await postProcessMaps()
+    }
     clientRefresh()
   }
 

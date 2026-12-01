@@ -12,18 +12,18 @@ npm run sync:vault
 # or: npm run sync:vault -- /path/to/timescape-vault
 ```
 
-Locally, `npm run sync:vault` (and `npm run preview`) automatically refreshes Obsidian Player Facing Notes exports when drift is detected—opening Obsidian if needed—before syncing into `content/`. In CI (`CI=true`), or when passing `-- --no-obsidian`, it skips Obsidian and fails loudly if `z_player_facing/` has drifted. _(If you use multiple Obsidian vaults, set `TIMESCAPE_VAULT_NAME` or pass `-- --vault-name "<VaultName>"`, and make sure Obsidian's CLI is enabled in **Settings -> General -> Command line interface**.)_
+Locally, `npm run sync:vault` (and `npm run dev`) automatically refreshes Obsidian Player Facing Notes exports when drift is detected—opening Obsidian if needed—before syncing into `content/`. In CI (`CI=true`), or when passing `-- --no-obsidian`, it skips Obsidian and fails loudly if `z_player_facing/` has drifted. _(If you use multiple Obsidian vaults, set `TIMESCAPE_VAULT_NAME` or pass `-- --vault-name "<VaultName>"`, and make sure Obsidian's CLI is enabled in **Settings -> General -> Command line interface**.)_
 
 Build and preview locally:
 
 ```bash
 npm run install-plugins
-npm run preview        # syncs vault (refreshing Obsidian PFN exports locally if stale) and serves into .quartz-preview/
+npm run dev            # syncs vault (refreshing Obsidian PFN exports locally if stale) and serves into .quartz-preview/
 npm run serve          # runs quartz build --serve into .quartz-preview/ without re-syncing
 npm run build          # builds public/ and rewrites map asset paths for GitHub Pages
 ```
 
-`preview` and `serve` write to `.quartz-preview/` with a dedicated esbuild cache so `npm run build` and `npm run test:e2e` do not disrupt a running dev server. If `z_player_facing/index.md` does not exist in the vault, `scripts/sync-vault.mjs` falls back to `overrides/index.md`.
+`dev` and `serve` write to `.quartz-preview/` with a dedicated esbuild cache so `npm run build` and `npm run test:e2e` do not disrupt a running dev server. If `z_player_facing/index.md` does not exist in the vault, `scripts/sync-vault.mjs` falls back to `overrides/index.md`.
 
 ### Automatic Vault `pre-commit` Hook
 

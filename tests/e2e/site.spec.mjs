@@ -205,3 +205,36 @@ test("Vasloria map fits a mobile viewport", async ({ page, baseURL }) => {
   expect(bounds.height).toBeGreaterThanOrEqual(viewport.height * 0.7)
   health.assertClean()
 })
+
+test("map pins show note hover popovers and navigate on click", async ({ page, baseURL }) => {
+  const health = await trackPageHealth(page, baseURL)
+  await page.goto("atlas-of-time/maps/timescape-realms", { waitUntil: "domcontentloaded" })
+
+  const mapRoot = page.locator(".ttrpg-map-root").first()
+  await expect(mapRoot).toBeVisible()
+
+  const mapImage = mapRoot.locator("img.zm-image")
+  await expect
+    .poll(() => mapImage.evaluate((img) => img.complete && img.naturalWidth > 0))
+    .toBe(true)
+
+  const rawMapData = await mapRoot.getAttribute("data-qz-ttrpg-map-data")
+  expect(rawMapData).not.toBeNull()
+  expect(rawMapData).not.toContain("gm-only")
+
+  const pinLinks = mapRoot.locator("a.zm-marker-link[href]")
+  await expect.poll(() => pinLinks.count()).toBeGreaterThanOrEqual(2)
+
+  const capitalPin = mapRoot.locator('a.zm-marker-link[href*="locations/capital"]')
+  await expect(capitalPin).toBeVisible()
+  await capitalPin.hover()
+
+  const popover = page.locator(".popover.active-popover")
+  await expect(popover).toBeVisible()
+  await expect(popover).toContainText("Capital")
+
+  await capitalPin.click()
+  await expect(page.locator("h1.article-title")).toHaveText("Capital")
+  await expect(page.locator(".popover.active-popover")).toHaveCount(0)
+  health.assertClean()
+})

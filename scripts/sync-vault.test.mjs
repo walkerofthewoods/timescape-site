@@ -761,3 +761,101 @@ test("syncVault preserves vault git commit timestamps for clean files and source
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault strips gm-only and hidden layers, skips their assets, and normalizes camelCase pin keys", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Atlas/Orden.md",
+      [
+        "---",
+        "publish: true",
+        "---",
+        "```zoommap",
+        "imageBases:",
+        "  - path: z_Assets/Orden.jpg",
+        "markers: z_Assets/Orden.markers.json",
+        "```",
+      ].join("\n"),
+    )
+    writeFixtureFile(vault, "z_Assets/Orden.jpg", "orden-bytes")
+    writeFixtureFile(vault, "z_Assets/PublicSticker.svg", "public-svg")
+    writeFixtureFile(vault, "z_Assets/SecretTrap.svg", "secret-svg")
+    writeFixtureFile(vault, "z_Assets/PublicOverlay.png", "public-overlay")
+    writeFixtureFile(vault, "z_Assets/GMOverlay.png", "gm-overlay")
+    writeFixtureFile(
+      vault,
+      "z_Assets/Orden.markers.json",
+      JSON.stringify({
+        layers: [
+          { id: "default", name: "Default", visible: true },
+          { id: "gm-only", name: "GM Only", visible: false },
+          { id: "hidden-notes", name: "Hidden Notes", visible: false },
+        ],
+        markers: [
+          {
+            id: "m_pub",
+            type: "pin",
+            layer: "default",
+            x: 0.25,
+            y: 0.5,
+            iconKey: "pinRed",
+            link: "Atlas/Capital",
+            tooltip: "Capital",
+          },
+          {
+            id: "m_sticker",
+            type: "sticker",
+            layer: "default",
+            x: 0.3,
+            y: 0.4,
+            stickerPath: "z_Assets/PublicSticker.svg",
+          },
+          {
+            id: "m_gm",
+            type: "sticker",
+            layer: "gm-only",
+            x: 0.6,
+            y: 0.7,
+            stickerPath: "z_Assets/SecretTrap.svg",
+            link: "GM_Notes/Ambush",
+            tooltip: "SECRET AMBUSH SITE",
+          },
+        ],
+        overlays: [
+          { path: "z_Assets/PublicOverlay.png", visible: true },
+          { id: "gm-secrets", path: "z_Assets/GMOverlay.png", visible: false },
+        ],
+        pinSizeOverrides: { pinRed: 36, pinBlue: 28 },
+        secondScreen: { showGrids: true },
+      }),
+    )
+
+    const result = syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.deepEqual(result.missingReferences, [])
+    assert.deepEqual(result.disallowedReferences, [])
+    assert.ok(existsSync(join(content, "z_Assets/PublicSticker.svg")))
+    assert.ok(existsSync(join(content, "z_Assets/PublicOverlay.png")))
+    assert.ok(!existsSync(join(content, "z_Assets/SecretTrap.svg")))
+    assert.ok(!existsSync(join(content, "z_Assets/GMOverlay.png")))
+
+    const syncedMarkers = JSON.parse(
+      readFileSync(join(content, "z_Assets/Orden.markers.json"), "utf8"),
+    )
+    assert.equal(syncedMarkers.layers.length, 1)
+    assert.equal(syncedMarkers.layers[0].id, "default")
+    assert.equal(syncedMarkers.markers.length, 2)
+    assert.equal(syncedMarkers.markers[0].iconKey, "pin-red")
+    assert.deepEqual(syncedMarkers.pinSizeOverrides, { "pin-red": 36, "pin-blue": 28 })
+    assert.equal("secondScreen" in syncedMarkers, false)
+    assert.doesNotMatch(JSON.stringify(syncedMarkers), /gm-only|SECRET AMBUSH SITE/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

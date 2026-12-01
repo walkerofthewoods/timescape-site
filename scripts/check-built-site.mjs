@@ -3,6 +3,7 @@ import { extname, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { fromHtml } from "hast-util-from-html"
 import { getSiteBasePath } from "./site-paths.mjs"
+import { isHiddenOrGmLayer } from "./sync-vault.mjs"
 
 function findHtmlFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -155,7 +156,24 @@ function verifyMapNode(mapNode, pagePath, outputDirectory, basePath, errors) {
     errors.push(`${pagePath}: map element is missing data-qz-ttrpg-map-data`)
   } else {
     try {
-      JSON.parse(props.dataQzTtrpgMapData)
+      const mapData = JSON.parse(props.dataQzTtrpgMapData)
+      for (const layer of mapData.layers ?? []) {
+        if (isHiddenOrGmLayer(layer)) {
+          errors.push(
+            `${pagePath}: map data leaks hidden/GM layer "${layer.name || layer.id || "unknown"}"`,
+          )
+        }
+      }
+      for (const marker of mapData.markers ?? []) {
+        const href = marker?.resolvedHref ?? marker?.link
+        if (typeof href !== "string" || href.length === 0) continue
+        if (basePath && href.startsWith("/") && !href.startsWith(`${basePath}/`)) {
+          errors.push(`${pagePath}: map marker link "${href}" is missing basePath "${basePath}/"`)
+        }
+        if (!isInternalTargetValid(href, pagePath, outputDirectory, basePath)) {
+          errors.push(`${pagePath}: broken map marker link "${href}"`)
+        }
+      }
     } catch {
       errors.push(`${pagePath}: invalid JSON in data-qz-ttrpg-map-data`)
     }

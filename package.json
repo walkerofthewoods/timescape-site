@@ -16,7 +16,7 @@
     "sync:vault": "node scripts/sync-vault.mjs",
     "build": "node ./quartz/bootstrap-cli.mjs build && node scripts/fix-map-asset-paths.mjs",
     "serve": "node ./quartz/bootstrap-cli.mjs build --serve -o .quartz-preview",
-    "preview": "npm run sync:vault && npm run serve",
+    "dev": "npm run sync:vault && npm run serve",
     "docs": "node ./quartz/bootstrap-cli.mjs build --serve -d docs",
     "check": "tsc --noEmit && npx prettier . --check",
     "format": "npx prettier . --write",

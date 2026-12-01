@@ -144,6 +144,36 @@ function setupPopovers() {
 
 document.addEventListener("nav", setupPopovers)
 document.addEventListener("render", setupPopovers)
+document.addEventListener("prenav", clearActivePopover)
+
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest("a.zm-marker-link[href]")) {
+      event.stopPropagation()
+    }
+  },
+  { capture: true },
+)
+
+document.addEventListener("pointerover", (event) => {
+  if (event.pointerType === "touch") return
+  const target = event.target instanceof Element ? event.target : null
+  const link = target?.closest<HTMLAnchorElement>("a.zm-marker-link[href]")
+  if (!link || link === activeAnchor) return
+  void mouseEnterHandler.call(link, event)
+})
+
+document.addEventListener("pointerout", (event) => {
+  if (event.pointerType === "touch") return
+  const target = event.target instanceof Element ? event.target : null
+  const link = target?.closest<HTMLAnchorElement>("a.zm-marker-link[href]")
+  if (!link) return
+  if (event.relatedTarget instanceof Node && link.contains(event.relatedTarget)) return
+  clearActivePopover()
+})
+
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return
   activeAnchor = null

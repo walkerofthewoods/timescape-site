@@ -812,3 +812,19 @@ pre {
   --ttrpg-map-tooltip-bg: rgba(20, 16, 13, 0.96);
   --ttrpg-map-tooltip-fg: #f2e7d3;
 }
+
+.ttrpg-map-root .zm-marker:has(a.zm-marker-link) .zm-marker-tooltip {
+  display: none;
+}
+
+.ttrpg-map-root .zm-marker-link .zm-marker-icon {
+  transition:
+    transform 0.14s ease,
+    filter 0.14s ease;
+}
+
+.ttrpg-map-root .zm-marker-link:hover .zm-marker-icon,
+.ttrpg-map-root .zm-marker-link:focus-visible .zm-marker-icon {
+  transform: scale(1.14);
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}

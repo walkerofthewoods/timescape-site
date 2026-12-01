@@ -144,3 +144,47 @@ test("checkBuiltSite validates meta refresh redirect stubs without failing on mi
     rmSync(invalidRoot, { recursive: true, force: true })
   }
 })
+
+test("checkBuiltSite validates map marker links and flags leaked hidden/GM layers", () => {
+  const validRoot = createValidSiteFixture()
+  try {
+    writeSiteFile(
+      validRoot,
+      "locations/capital/index.html",
+      "<html><body><h1>Capital</h1></body></html>",
+    )
+    writeSiteFile(
+      validRoot,
+      "map.html",
+      `<html><body><h1>Map</h1><div class="ttrpg-map-root" data-qz-ttrpg-map-cfg="${encodeAttr({
+        resolvedImageUrls: [{ url: "/timescape-site/z_Assets/map.jpg" }],
+      })}" data-qz-ttrpg-map-data="${encodeAttr({
+        layers: [{ id: "default", name: "Default", visible: true }],
+        markers: [{ id: "m1", resolvedHref: "/timescape-site/locations/capital/" }],
+      })}"></div></body></html>`,
+    )
+    const okResult = checkBuiltSite(validRoot, { basePath: "/timescape-site" })
+    assert.deepEqual(okResult.errors, [])
+  } finally {
+    rmSync(validRoot, { recursive: true, force: true })
+  }
+
+  const badRoot = createValidSiteFixture()
+  try {
+    writeSiteFile(
+      badRoot,
+      "map.html",
+      `<html><body><h1>Map</h1><div class="ttrpg-map-root" data-qz-ttrpg-map-cfg="${encodeAttr({
+        resolvedImageUrls: [{ url: "/timescape-site/z_Assets/map.jpg" }],
+      })}" data-qz-ttrpg-map-data="${encodeAttr({
+        layers: [{ id: "gm-only", name: "GM Only", visible: false }],
+        markers: [{ id: "m_broken", resolvedHref: "/timescape-site/missing-note" }],
+      })}"></div></body></html>`,
+    )
+    const badResult = checkBuiltSite(badRoot, { basePath: "/timescape-site" })
+    assert.ok(badResult.errors.some((e) => e.includes("leaks hidden/GM layer")))
+    assert.ok(badResult.errors.some((e) => e.includes("broken map marker link")))
+  } finally {
+    rmSync(badRoot, { recursive: true, force: true })
+  }
+})
