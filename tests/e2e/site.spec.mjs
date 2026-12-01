@@ -91,6 +91,7 @@ test("homepage, explorer sidebar, and SPA navigation work without errors", async
   await expect(page.locator("h1.article-title")).toHaveText("The Timescape")
   await expect(page.locator("article a")).toHaveCount(0)
   await expect(page.locator(".explorer button.desktop-explorer")).toBeHidden()
+  await expect(page.locator(".giscus")).toHaveCount(0)
   await assertToolbarAligned(page)
 
   const firstFolderButton = page.locator(".explorer-ul .folder-button").first()
@@ -109,6 +110,11 @@ test("homepage, explorer sidebar, and SPA navigation work without errors", async
 
   await expect(page.locator("h1.article-title")).toHaveText(firstRecentTitle)
   await expect(page.locator(".recent-notes")).toHaveCount(0)
+  const giscus = page.locator(".giscus")
+  await expect(giscus).toHaveCount(1)
+  await expect(giscus).toHaveAttribute("data-repo", "walkerofthewoods/timescape-site")
+  await expect(giscus).toHaveAttribute("data-category", "Comments")
+  await expect(giscus).toHaveAttribute("data-theme-url", "https://giscus.app/themes")
   health.assertClean()
 })
 

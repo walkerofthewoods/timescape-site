@@ -859,3 +859,39 @@ test("syncVault strips gm-only and hidden layers, skips their assets, and normal
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault excludes z_Templates from content, prunes stale template files, and ignores template drift", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(vault, "Campaigns/Lore.md", "---\npfn: true\n---\nPublic lore.\n")
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/Lore.md",
+      '---\npublish: true\npfn-source: "Campaigns/Lore.md"\n---\nPublic lore.\n',
+    )
+
+    writeFixtureFile(vault, "z_Templates/Hero.md", "::pf\nTemplate body\n::/pf\n")
+    writeFixtureFile(
+      vault,
+      "z_player_facing/z_Templates/Hero.md",
+      '---\npublish: true\npfn-source: "z_Templates/Hero.md"\n---\nTemplate body\n',
+    )
+    writeFixtureFile(vault, "z_Templates/Location.md", "::pf\nUnexported template\n::/pf\n")
+
+    writeFixtureFile(content, "z_Templates/Old.md", "---\npublish: true\n---\nStale template\n")
+
+    const result = syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.deepEqual(result.playerFacingDrift, [])
+    assert.ok(existsSync(join(content, "Campaigns/Lore.md")))
+    assert.ok(!existsSync(join(content, "z_Templates/Hero.md")))
+    assert.ok(!existsSync(join(content, "z_Templates/Old.md")))
+    assert.ok(!existsSync(join(content, "z_Templates")))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

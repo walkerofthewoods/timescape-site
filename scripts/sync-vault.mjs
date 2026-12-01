@@ -38,9 +38,30 @@ export const ALLOWED_ASSET_EXTENSIONS = new Set([
 
 export const DEFAULT_PLAYER_FACING_DIR = "z_player_facing"
 export const DEFAULT_ALLOWED_ASSET_DIRS = ["z_Assets"]
+export const DEFAULT_IGNORED_PLAYER_FACING_DIRS = ["z_Templates"]
 const DEFAULT_PFN_OPEN_MARKER = "::pf"
 const DEFAULT_PFN_CLOSE_MARKER = "::/pf"
 const DEFAULT_PFN_WHOLE_NOTE_PROPERTY = "pfn"
+
+function normalizeFolderEntry(folder) {
+  return String(folder ?? "")
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/|\/)+|\/+$/g, "")
+    .toLowerCase()
+}
+
+function isInIgnoredDir(relPosixPath, ignoredDirs) {
+  if (!relPosixPath || !Array.isArray(ignoredDirs) || ignoredDirs.length === 0) return false
+  const normalizedPath = normalizeFolderEntry(relPosixPath)
+  return ignoredDirs.some((dir) => {
+    const normalizedDir = normalizeFolderEntry(dir)
+    return (
+      normalizedDir.length > 0 &&
+      (normalizedPath === normalizedDir || normalizedPath.startsWith(`${normalizedDir}/`))
+    )
+  })
+}
 
 function splitFrontmatter(markdown) {
   const normalized = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n")
@@ -242,8 +263,10 @@ export function checkPlayerFacingSync({
   playerFacingDirectory,
   playerFacingDirName = DEFAULT_PLAYER_FACING_DIR,
   allowedAssetDirPaths = [],
+  ignoredDirs = DEFAULT_IGNORED_PLAYER_FACING_DIRS,
 }) {
   const pluginConfig = loadPfnPluginConfig(vaultDirectory)
+  const effectiveIgnoredDirs = [...pluginConfig.excludedFolders, ...ignoredDirs]
   const driftIssues = []
   const exportedBySource = new Map()
 
@@ -252,6 +275,9 @@ export function checkPlayerFacingSync({
   )
 
   for (const exportedFile of exportedMarkdownFiles) {
+    const relFromPlayerFacing = relative(playerFacingDirectory, exportedFile).replaceAll("\\", "/")
+    if (isInIgnoredDir(relFromPlayerFacing, effectiveIgnoredDirs)) continue
+
     const exportedRel = relative(vaultDirectory, exportedFile).replaceAll("\\", "/")
     const { frontmatter, body: exportedBody } = splitFrontmatter(readFileSync(exportedFile, "utf8"))
     const rawSource = frontmatter?.["pfn-source"]
@@ -262,6 +288,8 @@ export function checkPlayerFacingSync({
       .replaceAll("\\", "/")
       .replace(/^(?:\.\/|\/)+/, "")
       .replace(/\/{2,}/g, "/")
+    if (isInIgnoredDir(sourceRel, effectiveIgnoredDirs)) continue
+
     const sourcePath = resolve(vaultDirectory, ...sourceRel.split("/"))
 
     if (
@@ -300,11 +328,7 @@ export function checkPlayerFacingSync({
     }
 
     const sourceRel = relative(vaultDirectory, sourceFile).replaceAll("\\", "/")
-    if (
-      pluginConfig.excludedFolders.some(
-        (folder) => sourceRel === folder || sourceRel.startsWith(`${folder}/`),
-      )
-    ) {
+    if (isInIgnoredDir(sourceRel, effectiveIgnoredDirs)) {
       continue
     }
 
@@ -950,6 +974,7 @@ export function syncVault({
     : join(siteDirectory, "content"),
   playerFacingDirName = DEFAULT_PLAYER_FACING_DIR,
   allowedAssetDirs = parseAllowedAssetDirs(process.env.TIMESCAPE_ASSET_DIRS),
+  ignoredPlayerFacingDirs = DEFAULT_IGNORED_PLAYER_FACING_DIRS,
   fallbackIndexPath = join(siteDirectory, "overrides", "index.md"),
 } = {}) {
   if (!vaultDirectory) {
@@ -971,8 +996,13 @@ export function syncVault({
     resolve(resolvedVault, ...dir.replaceAll("\\", "/").split("/").filter(Boolean)),
   )
 
+  const playerFacingFiles = walkFiles(playerFacingDirectory).filter((sourceFile) => {
+    const relPosix = relative(playerFacingDirectory, sourceFile).replaceAll("\\", "/")
+    return !isInIgnoredDir(relPosix, ignoredPlayerFacingDirs)
+  })
+
   const desiredFiles = new Map()
-  for (const sourceFile of walkFiles(playerFacingDirectory)) {
+  for (const sourceFile of playerFacingFiles) {
     const relPosix = relative(playerFacingDirectory, sourceFile).replaceAll("\\", "/")
     desiredFiles.set(relPosix, sourceFile)
   }
@@ -989,7 +1019,7 @@ export function syncVault({
     shortestPathIndex,
   }
 
-  const markdownFiles = walkFiles(playerFacingDirectory).filter(
+  const markdownFiles = playerFacingFiles.filter(
     (file) => posix.extname(file.toLowerCase()) === ".md",
   )
 
@@ -1106,6 +1136,7 @@ export function syncVault({
     playerFacingDirectory,
     playerFacingDirName,
     allowedAssetDirPaths,
+    ignoredDirs: ignoredPlayerFacingDirs,
   })
 
   return {

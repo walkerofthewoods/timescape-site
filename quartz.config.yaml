@@ -11,6 +11,7 @@ configuration:
   ignorePatterns:
     - private
     - templates
+    - z_Templates
     - .obsidian
   theme:
     fontOrigin: googleFonts
@@ -215,13 +216,26 @@ plugins:
       priority: 5
       condition: not-index
   - source: "@quartz-community/comments"
-    enabled: false
+    enabled: true
     options:
       provider: giscus
-      options: {}
+      options:
+        repo: walkerofthewoods/timescape-site
+        repoId: R_kgDOV2PZlA
+        category: Comments
+        categoryId: DIC_kwDOV2PZlM4DMXRH
+        mapping: pathname
+        strict: false
+        reactionsEnabled: true
+        inputPosition: bottom
+        themeUrl: https://giscus.app/themes
+        lightTheme: light
+        darkTheme: dark_dimmed
+        lang: en
     layout:
       position: afterBody
       priority: 10
+      condition: not-index
   - source: "@quartz-community/footer"
     enabled: false
     options:
@@ -294,12 +308,15 @@ layout:
     "404":
       positions:
         beforeBody: []
+        afterBody: []
         left: []
         right: []
     content: {}
     folder:
       positions:
+        afterBody: []
         right: []
     tag:
       positions:
+        afterBody: []
         right: []
