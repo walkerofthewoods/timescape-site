@@ -55,21 +55,36 @@ The [deploy workflow](.github/workflows/deploy.yml) checks out the vault reposit
 - **Variable `VAULT_REPO`** (required): `<owner>/<vault-repo>` of the Obsidian vault repository.
 - **Secret `VAULT_TOKEN`** (required if the vault repo is private): a fine-grained PAT with read-only `Contents: Read` permission on `VAULT_REPO`.
 
-To automatically redeploy whenever the vault repository is pushed, add a workflow in the vault repository that triggers a `repository_dispatch` event:
+To automatically redeploy whenever player-facing vault content or map assets are pushed, add a `SITE_DISPATCH_TOKEN` secret to the vault repository (a fine-grained PAT with `Contents: Read and write` permission on `walkerofthewoods/timescape-site`) and create `.github/workflows/trigger-site-deploy.yml` in the vault repository:
 
 ```yaml
 name: Trigger Timescape site deploy
+
 on:
   push:
     branches: [main]
+    paths:
+      - "z_player_facing/**"
+      - "!z_player_facing/z_Templates/**"
+      - "z_Assets/**"
+  workflow_dispatch:
+
 jobs:
   trigger:
     runs-on: ubuntu-latest
     steps:
-      - run: |
+      - name: Dispatch vault-updated event to timescape-site
+        env:
+          SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$SITE_DISPATCH_TOKEN" ]; then
+            echo "::error::Secret SITE_DISPATCH_TOKEN is not set in the vault repository."
+            exit 1
+          fi
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${{ secrets.SITE_DISPATCH_TOKEN }}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" \
             https://api.github.com/repos/walkerofthewoods/timescape-site/dispatches \
             -d '{"event_type":"vault-updated"}'
 ```
