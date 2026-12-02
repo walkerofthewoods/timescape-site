@@ -254,7 +254,14 @@ test("session journal infobox table renders resolved values without horizontal o
     waitUntil: "domcontentloaded",
   })
 
-  const tableContainer = page.locator('.callout[data-callout="infobox"] .table-container').first()
+  const infobox = page.locator('.callout[data-callout="infobox"]').first()
+  await expect(infobox).toBeVisible()
+  await expect(infobox.locator(".callout-title").first()).toBeHidden()
+  await expect(infobox.locator("h6").first()).toBeVisible()
+  await expect(infobox.locator("h6").first()).toContainText("Session Ledger")
+  await expect(infobox.locator("thead").first()).toBeHidden()
+
+  const tableContainer = infobox.locator(".table-container").first()
   await expect(tableContainer).toBeVisible()
   await expect(tableContainer).toContainText("Day 1 - Dusk")
 
