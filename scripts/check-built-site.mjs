@@ -3,7 +3,7 @@ import { extname, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { fromHtml } from "hast-util-from-html"
 import { getSiteBasePath } from "./site-paths.mjs"
-import { isHiddenOrGmLayer } from "./sync-vault.mjs"
+import { isHiddenOrGmLayer } from "./vault/maps.mjs"
 
 function findHtmlFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

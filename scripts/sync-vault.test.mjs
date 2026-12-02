@@ -13,15 +13,7 @@ import {
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import {
-  extractAssetReferences,
-  extractPlayerFacingContent,
-  normalizeReference,
-  parseSyncCliArgs,
-  resolveObsidianInlineFields,
-  rewritePlayerFacingLinks,
-  syncVault,
-} from "./sync-vault.mjs"
+import { parseSyncCliArgs, syncVault } from "./sync-vault.mjs"
 
 function writeFixtureFile(root, relPath, content = "") {
   const fullPath = join(root, ...relPath.split("/"))
@@ -40,48 +32,6 @@ function createFixtureWorkspace() {
   writeFixtureFile(root, "overrides/index.md", "---\ntitle: The Timescape\npublish: true\n---\n")
   return { root, vault, content, fallbackIndex }
 }
-
-test("normalizeReference handles POSIX slashes, aliases, fragments, titles, and external URLs", () => {
-  assert.equal(
-    normalizeReference("  ./z_Assets\\Omund's Land.png#top|400  "),
-    "z_Assets/Omund's Land.png",
-  )
-  assert.equal(normalizeReference('<z_Assets/Urland%20Map.jpg> "Map"'), "z_Assets/Urland Map.jpg")
-  assert.equal(normalizeReference("z_Assets/world.png 'Title'"), "z_Assets/world.png")
-  assert.equal(normalizeReference("../GM_Secrets/dungeon.png"), "../GM_Secrets/dungeon.png")
-  assert.equal(normalizeReference("https://example.com/map.png"), null)
-  assert.equal(normalizeReference("mailto:gm@example.com"), null)
-  assert.equal(normalizeReference("#section-heading"), null)
-  assert.equal(normalizeReference("   "), null)
-})
-
-test("extractAssetReferences ignores non-zoommap code blocks, external images, and note wikilinks", () => {
-  const markdown = [
-    "# Journal",
-    "See [[Session 1.5.md]] and [[Dr. Vorona]] and ![[GM Secret.md]] and ![[GM Secret]].",
-    "External: ![World](https://example.com/world.png)",
-    "Local: ![Crest](z_Assets/crest.png) and ![[banner.webp|300]]",
-    "",
-    "```markdown",
-    "![Fake](z_Assets/never-copy.png)",
-    "![[fake-in-code.png]]",
-    "```",
-    "",
-    "```zoommap",
-    "imageBases:",
-    "  - path: z_Assets/Vasloria_Map.jpg",
-    "markers: z_Assets/Vasloria_Map.markers.json",
-    "```",
-  ].join("\n")
-
-  const refs = extractAssetReferences(markdown)
-  assert.deepEqual(refs.assetRefs.sort(), [
-    "banner.webp",
-    "z_Assets/Vasloria_Map.jpg",
-    "z_Assets/crest.png",
-  ])
-  assert.deepEqual(refs.markerRefs, ["z_Assets/Vasloria_Map.markers.json"])
-})
 
 test("syncVault copies player-facing pages, referenced assets, and marker sidecar dependencies", () => {
   const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
@@ -242,55 +192,6 @@ test("syncVault reconciles files in place without rewriting unchanged files or d
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
-
-test("extractPlayerFacingContent extracts ::pf blocks, zoommap fences, unclosed markers, and pfn whole notes", () => {
-  const mixedMarkdown = [
-    "---",
-    "secret_dc: 18",
-    "---",
-    "Private GM intro.",
-    "",
-    "::pf",
-    "First public paragraph.",
-    "",
-    "```zoommap",
-    "imageBases:",
-    "  - path: z_Assets/Vasloria_Map.jpg",
-    "```",
-    "::/pf",
-    "",
-    "Private GM middle section.",
-    "```markdown",
-    "::pf",
-    "Fake marker inside code block",
-    "::/pf",
-    "```",
-    "",
-    "::pf",
-    "Unclosed public ending.",
-  ].join("\n")
-
-  const extracted = extractPlayerFacingContent(mixedMarkdown)
-  assert.equal(extracted.hasPlayerFacing, true)
-  assert.equal(extracted.isWholeNote, false)
-  assert.equal(extracted.hasMarkers, true)
-  assert.match(extracted.body, /First public paragraph\./)
-  assert.match(extracted.body, /z_Assets\/Vasloria_Map\.jpg/)
-  assert.match(extracted.body, /Unclosed public ending\./)
-  assert.doesNotMatch(extracted.body, /Private GM/)
-  assert.doesNotMatch(extracted.body, /Fake marker inside code block/)
-
-  const wholeNote = extractPlayerFacingContent("---\npfn: true\n---\n\nFull public map note\n")
-  assert.equal(wholeNote.hasPlayerFacing, true)
-  assert.equal(wholeNote.isWholeNote, true)
-  assert.equal(wholeNote.body, "Full public map note")
-
-  const falseWhole = extractPlayerFacingContent("---\npfn: false\n---\n\nOnly GM notes\n")
-  assert.equal(falseWhole.hasPlayerFacing, false)
-
-  const emptyTemplate = extractPlayerFacingContent("---\ntags: [template]\n---\n\n::pf\n\n::/pf\n")
-  assert.equal(emptyTemplate.hasPlayerFacing, false)
 })
 
 test("syncVault passes with zero drift when exports match despite GM-only edits and unwrapped wikilinks", () => {
@@ -496,40 +397,6 @@ test("syncVault detects stale, unexported, orphaned, and emptied player-facing e
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
-
-test("rewritePlayerFacingLinks strips z_player_facing prefixes from wikilinks and markdown links in prose only", () => {
-  const input = [
-    "- [[z_player_facing/Locations/Capital/The Cauldron|The Cauldron]]",
-    "- [[z_player_facing/Campaigns/The Condemned/NPCs/Guilds and Groups/House Vorona|House Vorona]]",
-    "- [[z_player_facing/Locations/Capital/Capital#Key Districts|Capital]]",
-    "- ![[z_player_facing/Locations/map.png|400]]",
-    "- [The Cauldron](<z_player_facing/Locations/Capital/The Cauldron.md>)",
-    "- [The Cauldron](z_player_facing/Locations/Capital/The%20Cauldron.md)",
-    "- Unprefixed [[Locations/Capital/Capital|Capital]] and [Orden](https://example.com/orden)",
-    "- Inline code `[[z_player_facing/Locations/KeepMe]]` and ``[Keep](z_player_facing/Keep.md)``",
-    "```markdown",
-    "[[z_player_facing/Locations/InFence]]",
-    "[InFence](z_player_facing/InFence.md)",
-    "```",
-  ].join("\r\n")
-
-  const expected = [
-    "- [[Locations/Capital/The Cauldron|The Cauldron]]",
-    "- [[Campaigns/The Condemned/NPCs/Guilds and Groups/House Vorona|House Vorona]]",
-    "- [[Locations/Capital/Capital#Key Districts|Capital]]",
-    "- ![[Locations/map.png|400]]",
-    "- [The Cauldron](<Locations/Capital/The Cauldron.md>)",
-    "- [The Cauldron](Locations/Capital/The%20Cauldron.md)",
-    "- Unprefixed [[Locations/Capital/Capital|Capital]] and [Orden](https://example.com/orden)",
-    "- Inline code `[[z_player_facing/Locations/KeepMe]]` and ``[Keep](z_player_facing/Keep.md)``",
-    "```markdown",
-    "[[z_player_facing/Locations/InFence]]",
-    "[InFence](z_player_facing/InFence.md)",
-    "```",
-  ].join("\r\n")
-
-  assert.equal(rewritePlayerFacingLinks(input), expected)
 })
 
 test("syncVault rewrites z_player_facing link prefixes into content/ without triggering drift or mtime churn", () => {
@@ -895,67 +762,6 @@ test("syncVault excludes z_Templates from content, prunes stale template files, 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
-
-test("resolveObsidianInlineFields resolves Dataview and Meta Bind expressions cleanly", () => {
-  const input = [
-    "---",
-    "publish: true",
-    'ignored: "`=this.secret`"',
-    "---",
-    "",
-    "> [!infobox] Session Details",
-    "> # `=this.file.name`",
-    "> Type | Stat |",
-    "> ---|---|",
-    "> Victories earned (this session) | `INPUT[number:victoriesEarnedThisSession]` |",
-    "> In-world start time | `INPUT[text(placeholder('Day 1 - Morning: Start')):inWorldStartTime]` |",
-    "> In-world end time | `INPUT[text(placeholder('Day 1 - Evening')):inWorldEndTime]` |",
-    "> Session Date | `=this.sessionDate` |",
-    "> Active Factions | `=this.factions` |",
-    "> View Target | `VIEW[{respites}]` |",
-    "> Explicit Frontmatter | `INPUT[number:frontmatter^respites]` |",
-    "> Nested | `=this.stats.renown` |",
-    "> Missing Field | `=this.missingField` |",
-    "> Prototype Guard | `=this.__proto__` |",
-    "> Cross File | `INPUT[text:OtherNote#secret]` |",
-    "",
-    "```markdown",
-    "`=this.file.name`",
-    "`INPUT[number:victoriesEarnedThisSession]`",
-    "```",
-  ].join("\n")
-
-  const output = resolveObsidianInlineFields(input, {
-    noteName: "2026-12-01",
-    frontmatter: {
-      victoriesEarnedThisSession: 0,
-      inWorldStartTime: "Day 1 - Dusk",
-      inWorldEndTime: "",
-      sessionDate: new Date("2026-12-01T00:00:00Z"),
-      factions: ["[[House Vorona|Vorona]]", "[[The Rasp]]"],
-      respites: 2,
-      stats: { renown: 3 },
-    },
-  })
-
-  assert.match(output, /^ignored: "`=this\.secret`"/m)
-  assert.match(output, /> # 2026-12-01/)
-  assert.match(output, /> Victories earned \(this session\) \| 0 \|/)
-  assert.match(output, /> In-world start time \| Day 1 - Dusk \|/)
-  assert.match(output, /> In-world end time \| — \|/)
-  assert.match(output, /> Session Date \| 2026-12-01 \|/)
-  assert.match(output, /> Active Factions \| \[\[House Vorona\\\|Vorona\]\], \[\[The Rasp\]\] \|/)
-  assert.match(output, /> View Target \| 2 \|/)
-  assert.match(output, /> Explicit Frontmatter \| 2 \|/)
-  assert.match(output, /> Nested \| 3 \|/)
-  assert.match(output, /> Missing Field \| — \|/)
-  assert.match(output, /> Prototype Guard \| — \|/)
-  assert.match(output, /> Cross File \| `INPUT\[text:OtherNote#secret\]` \|/)
-  assert.match(
-    output,
-    /```markdown\n`=this\.file\.name`\n`INPUT\[number:victoriesEarnedThisSession\]`\n```/,
-  )
 })
 
 test("syncVault resolves inline expressions from pfn-source frontmatter without GM leakage or drift", () => {

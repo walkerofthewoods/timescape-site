@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { normalizeMapIconKey } from "./sync-vault.mjs"
+import { normalizeMapIconKey } from "./vault/maps.mjs"
 
 function decodeAttribute(value) {
   return value

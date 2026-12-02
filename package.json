@@ -21,7 +21,7 @@
     "check": "tsc --noEmit && npx prettier . --check",
     "format": "npx prettier . --write",
     "test": "tsx --test",
-    "test:scripts": "node --test \"scripts/*.test.mjs\"",
+    "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/vault/*.test.mjs\"",
     "check:site": "node scripts/check-built-site.mjs",
     "test:e2e": "playwright test",
     "profile": "0x -D prof ./quartz/bootstrap-cli.mjs build --concurrency=1",

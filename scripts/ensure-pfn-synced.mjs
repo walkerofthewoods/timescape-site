@@ -2,26 +2,14 @@ import { spawnSync } from "node:child_process"
 import { existsSync, statSync } from "node:fs"
 import { basename, resolve, win32 } from "node:path"
 import { pathToFileURL } from "node:url"
+import { checkPlayerFacingSync } from "./vault/pfn.mjs"
 import {
-  checkPlayerFacingSync,
   DEFAULT_ALLOWED_ASSET_DIRS,
   DEFAULT_PLAYER_FACING_DIR,
-} from "./sync-vault.mjs"
+  parseAllowedAssetDirs,
+} from "./vault/utils.mjs"
 
 export const DEFAULT_PFN_COMMAND_ID = "player-facing-notes:sync-vault"
-
-function parseAllowedAssetDirs(raw) {
-  if (!raw || !raw.trim()) return [...DEFAULT_ALLOWED_ASSET_DIRS]
-  return raw
-    .split(",")
-    .map((entry) =>
-      entry
-        .trim()
-        .replaceAll("\\", "/")
-        .replace(/^(?:\.\/|\/)+|\/+$/g, ""),
-    )
-    .filter(Boolean)
-}
 
 export function resolveObsidianCliCandidates(env = process.env, platform = process.platform) {
   const candidates = []
