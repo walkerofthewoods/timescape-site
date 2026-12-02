@@ -209,6 +209,28 @@ test("Vasloria map fits a mobile viewport", async ({ page, baseURL }) => {
   expect(bounds.width).toBeLessThanOrEqual(viewport.width)
   expect(viewport.scrollWidth).toBeLessThanOrEqual(viewport.width)
   expect(bounds.height).toBeGreaterThanOrEqual(viewport.height * 0.7)
+
+  const resetButton = map.locator(".zm-hud__button")
+  const mobileSidebar = page.locator(".sidebar.left")
+  await expect(resetButton).toBeVisible()
+  const btnBox = await resetButton.boundingBox()
+  const sidebarBox = await mobileSidebar.boundingBox()
+  expect(btnBox).not.toBeNull()
+  expect(sidebarBox).not.toBeNull()
+
+  const scrollDelta = btnBox.y + btnBox.height / 2 - (sidebarBox.y + sidebarBox.height / 2)
+  await page.evaluate((delta) => window.scrollBy(0, delta), scrollDelta)
+  const overlappedBox = await resetButton.boundingBox()
+  expect(overlappedBox).not.toBeNull()
+  const hitInSidebar = await page.evaluate(
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".sidebar.left")),
+    {
+      x: overlappedBox.x + overlappedBox.width / 2,
+      y: overlappedBox.y + overlappedBox.height / 2,
+    },
+  )
+  expect(hitInSidebar).toBe(true)
+
   health.assertClean()
 })
 

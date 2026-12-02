@@ -197,6 +197,7 @@ body {
       & > .sidebar.left:has(.explorer) {
         box-sizing: border-box;
         width: 100%;
+        z-index: 100;
         background-color: var(--chrys-sidebar-bg);
         border-bottom: 1px solid var(--chrys-sidebar-edge);
         padding: 0.9rem 1rem 0.75rem;
@@ -871,6 +872,8 @@ pre {
   border-radius: 8px;
   box-shadow: var(--chrys-shadow);
   overflow: hidden;
+  isolation: isolate;
+  z-index: 0;
 }
 
 :root[saved-theme="dark"] .ttrpg-map-root {
