@@ -244,3 +244,28 @@ test("map pins show note hover popovers and navigate on click", async ({ page, b
   await expect(page.locator(".popover.active-popover")).toHaveCount(0)
   health.assertClean()
 })
+
+test("session journal infobox table renders resolved values without horizontal overflow", async ({
+  page,
+  baseURL,
+}) => {
+  const health = await trackPageHealth(page, baseURL)
+  await page.goto("campaigns/the-condemned/session-journals/2026-12-01", {
+    waitUntil: "domcontentloaded",
+  })
+
+  const tableContainer = page.locator('.callout[data-callout="infobox"] .table-container').first()
+  await expect(tableContainer).toBeVisible()
+  await expect(tableContainer).toContainText("Day 1 - Dusk")
+
+  const articleText = await page.locator("article").innerText()
+  expect(articleText).not.toContain("INPUT[")
+  expect(articleText).not.toContain("=this.")
+
+  const overflow = await tableContainer.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }))
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth)
+  health.assertClean()
+})
