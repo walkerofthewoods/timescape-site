@@ -22,3 +22,10 @@ Repository for the player-facing **The Timescape** TTRPG campaign wiki built wit
 
 - **Never commit or push** without explicit user confirmation, and **never modify git remotes** (`.git/config`).
 - **User shell**: When giving commands to the user, format them for **Windows Cmder (`cmd.exe`)**, quoting paths containing spaces (`"..."`) and joining sequential commands explicitly with `&&` on a single line.
+
+## Token-Efficient Agent Workflow
+
+- **User-side verification by default**: After finishing edits, do not automatically run `sync:vault`, `build`, `check:site`, `test:e2e`, or `git` commands unless the user explicitly asks you to run them. Instead, end with a single copy-paste Cmder command (e.g., `npm run verify:quick` or `npm run verify`) so the user can run it locally and paste back only failures.
+- **Consolidated checks when asked**: When the user asks you to verify, prefer a single command (`npm run verify:quick`, `npm run verify`, or a targeted `node --test <file>` / `npx playwright test -g "..."`) rather than multi-turn step-by-step runs.
+- **No unprompted browser subagent**: Do not launch the browser subagent or take screenshots for CSS/layout changes unless explicitly requested; tell the user what to check in `npm run dev` / `npm run serve`.
+- **Targeted file reads**: Use `git grep` + line-range reads instead of reading large files (`quartz/styles/chrysopolis.scss`, `scripts/sync-vault.test.mjs`) in full.

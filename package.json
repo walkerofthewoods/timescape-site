@@ -24,6 +24,8 @@
     "test:scripts": "node --test \"scripts/*.test.mjs\" \"scripts/vault/*.test.mjs\"",
     "check:site": "node scripts/check-built-site.mjs",
     "test:e2e": "playwright test",
+    "verify:quick": "npm run test:scripts && npm run check",
+    "verify": "npm run format && npm run test:scripts && npm run check && npm run build && npm run check:site && npm run test:e2e",
     "profile": "0x -D prof ./quartz/bootstrap-cli.mjs build --concurrency=1",
     "install-plugins": "npx tsx ./quartz/plugins/loader/install-plugins.ts",
     "prebuild": "npm run install-plugins",

@@ -297,11 +297,29 @@ export function checkBuiltSite(
   }
 }
 
+export const DEFAULT_MAX_DISPLAYED_ERRORS = 25
+
+export function formatSiteErrors(
+  errors,
+  { showAll = false, limit = DEFAULT_MAX_DISPLAYED_ERRORS } = {},
+) {
+  const lines = [`Site verification failed with ${errors.length} issue(s):`]
+  const shown = showAll ? errors : errors.slice(0, limit)
+  for (const error of shown) lines.push(`  - ${error}`)
+  const omitted = errors.length - shown.length
+  if (omitted > 0) {
+    lines.push(`  ...and ${omitted} more (pass --all to show all).`)
+  }
+  return lines
+}
+
 function main() {
-  const result = checkBuiltSite(resolve(process.argv[2] ?? "public"))
+  const args = process.argv.slice(2)
+  const showAll = args.includes("--all")
+  const targetDir = args.find((arg) => !arg.startsWith("--")) ?? "public"
+  const result = checkBuiltSite(resolve(targetDir))
   if (result.errors.length > 0) {
-    console.error(`Site verification failed with ${result.errors.length} issue(s):`)
-    for (const error of result.errors) console.error(`  - ${error}`)
+    for (const line of formatSiteErrors(result.errors, { showAll })) console.error(line)
     process.exitCode = 1
     return
   }

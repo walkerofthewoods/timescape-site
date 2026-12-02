@@ -7,20 +7,18 @@ description: >-
 
 # Timescape Verification Workflow
 
-Run these steps after modifying vault sync scripts, Quartz configuration, stylesheets, or client scripts.
+By default (per `AGENTS.md`), let the user run verification locally in Cmder (`npm run verify:quick` or `npm run verify`) unless they explicitly ask you to run verification yourself.
 
-## Steps
+## Consolidated Commands (Preferred)
 
-1. **Format, Typecheck, and Script Unit Tests**
+1. **Quick Verification (Script Unit Tests + Typecheck + Prettier)**
 
    ```powershell
-   npx prettier --write package.json scripts/*.mjs scripts/vault/*.mjs quartz/styles/chrysopolis.scss tests/e2e/site.spec.mjs
-   npm run test:scripts
-   npm run check
+   npm run verify:quick
    ```
-   - `npm run test:scripts` executes both `scripts/*.test.mjs` and `scripts/vault/*.test.mjs`.
+   - Runs `scripts/*.test.mjs`, `scripts/vault/*.test.mjs`, `tsc --noEmit`, and `prettier --check` in one command.
 
-2. **Sync the External Obsidian Vault (`The Timescape`)**
+2. **Sync the External Obsidian Vault (`The Timescape`)** _(only when vault content changed)_
    Invoke Node directly rather than `npm run sync:vault -- --no-obsidian` (npm 11 intercepts `--no-obsidian` as an unknown CLI config):
 
    ```powershell
@@ -29,20 +27,14 @@ Run these steps after modifying vault sync scripts, Quartz configuration, styles
    - On Windows, OneDrive vault paths sit outside the default terminal sandbox: attempt sandboxed first, and if access is denied, re-run outside the sandbox keeping the exact same `toolSummary`.
    - If Obsidian Player Facing Notes export drift is reported, ask the user to run _Player Facing Notes: Sync vault_ in Obsidian (or use `npm run dev`) before re-checking.
 
-3. **Build and Verify Static Output**
+3. **Full Verification (Format + Unit Tests + Check + Build + Static Check + Playwright E2E)**
 
    ```powershell
-   npm run build
-   if ($LASTEXITCODE -eq 0) { npm run check:site }
+   npm run verify
    ```
    - `npm run build` runs Quartz and then `scripts/fix-map-asset-paths.mjs` (needed for `/timescape-site` base paths and resolved map pin `href`s).
-   - `npm run check:site` verifies internal links, media refs, map configs, and absence of `gm-only` / hidden map layers.
-
-4. **Run Playwright E2E Smoke Tests**
-   ```powershell
-   npm run test:e2e
-   ```
-   - On Windows, if `npm run test:e2e` passes all tests (`ok 1..N`) inside the sandbox and hangs during `webServer` teardown, cancel the background task and re-run outside the sandbox (with identical `toolSummary`) to obtain a clean exit code `0`.
+   - `npm run check:site` verifies internal links, media refs, map configs, and absence of `gm-only` / hidden map layers (capped to 25 errors by default; pass `-- --all` to see all).
+   - On Windows, if `npm run test:e2e` passes all tests (`ok 1..N`) inside the sandbox and hangs during `webServer` teardown, cancel the background task and re-run `npm run test:e2e` outside the sandbox (with identical `toolSummary`) to obtain a clean exit code `0`.
 
 ## Shell Notes (Agent PowerShell 5.1)
 

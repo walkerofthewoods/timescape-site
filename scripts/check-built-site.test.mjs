@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import test from "node:test"
-import { checkBuiltSite } from "./check-built-site.mjs"
+import { checkBuiltSite, formatSiteErrors } from "./check-built-site.mjs"
 
 function writeSiteFile(root, relPath, content = "") {
   const fullPath = join(root, ...relPath.split("/"))
@@ -187,4 +187,17 @@ test("checkBuiltSite validates map marker links and flags leaked hidden/GM layer
   } finally {
     rmSync(badRoot, { recursive: true, force: true })
   }
+})
+
+test("formatSiteErrors caps output by default and shows all when requested", () => {
+  const errors = Array.from({ length: 30 }, (_, i) => `page-${i}.html: broken link`)
+
+  const capped = formatSiteErrors(errors)
+  assert.equal(capped.length, 27)
+  assert.equal(capped[0], "Site verification failed with 30 issue(s):")
+  assert.equal(capped.at(-1), "  ...and 5 more (pass --all to show all).")
+
+  const full = formatSiteErrors(errors, { showAll: true })
+  assert.equal(full.length, 31)
+  assert.ok(!full.some((line) => line.includes("pass --all")))
 })
