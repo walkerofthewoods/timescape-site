@@ -698,6 +698,26 @@ blockquote {
     --border: color-mix(in srgb, var(--chrys-wood) 42%, var(--lightgray));
     --bg: color-mix(in srgb, var(--chrys-wood) 10%, var(--light));
   }
+
+  &[data-callout="infobox"] {
+    --color: var(--chrys-gold);
+    --border: color-mix(in srgb, var(--chrys-gold) 44%, var(--lightgray));
+    --bg: var(--chrys-surface);
+
+    .callout-content {
+      h1,
+      h2 {
+        font-size: 1.2rem;
+        margin: 0.4rem 0 0.75rem;
+        border-bottom: none;
+        padding-bottom: 0;
+      }
+
+      .table-container {
+        margin-bottom: 0.25rem;
+      }
+    }
+  }
 }
 
 // -----------------------------------------------------------------------------

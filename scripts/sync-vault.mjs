@@ -420,6 +420,289 @@ function rewriteProseSegment(segment, prefixPattern) {
   return rewritten
 }
 
+const FORBIDDEN_PATH_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
+function parsePropertyPath(rawPath) {
+  if (typeof rawPath !== "string") return []
+  const trimmed = rawPath.trim()
+  if (!trimmed) return []
+
+  const segments = []
+  let i = 0
+  while (i < trimmed.length) {
+    if (trimmed[i] === ".") {
+      i++
+      continue
+    }
+    if (trimmed[i] === "[") {
+      const closeIdx = trimmed.indexOf("]", i + 1)
+      if (closeIdx === -1) return []
+      let inner = trimmed.slice(i + 1, closeIdx).trim()
+      if (
+        (inner.startsWith("'") && inner.endsWith("'") && inner.length >= 2) ||
+        (inner.startsWith('"') && inner.endsWith('"') && inner.length >= 2)
+      ) {
+        inner = inner.slice(1, -1)
+      }
+      if (!inner || FORBIDDEN_PATH_KEYS.has(inner)) return []
+      segments.push(inner)
+      i = closeIdx + 1
+      continue
+    }
+
+    let end = i
+    while (end < trimmed.length && trimmed[end] !== "." && trimmed[end] !== "[") {
+      end++
+    }
+    const key = trimmed.slice(i, end).trim()
+    if (!key || FORBIDDEN_PATH_KEYS.has(key)) return []
+    segments.push(key)
+    i = end
+  }
+
+  return segments
+}
+
+function getFrontmatterValue(frontmatter, rawPath) {
+  if (!frontmatter || typeof frontmatter !== "object") return undefined
+  if (typeof rawPath !== "string") return undefined
+  const trimmed = rawPath.trim()
+  if (!trimmed || FORBIDDEN_PATH_KEYS.has(trimmed)) return undefined
+
+  if (Object.hasOwn(frontmatter, trimmed)) {
+    return frontmatter[trimmed]
+  }
+
+  const segments = parsePropertyPath(trimmed)
+  if (segments.length === 0) return undefined
+
+  let current = frontmatter
+  for (const segment of segments) {
+    if (current === null || typeof current !== "object" || !Object.hasOwn(current, segment)) {
+      return undefined
+    }
+    current = current[segment]
+  }
+  return current
+}
+
+function formatFrontmatterValue(value, { inTableRow = false } = {}) {
+  let formatted
+  if (value === null || value === undefined) {
+    formatted = "—"
+  } else if (value instanceof Date) {
+    formatted = Number.isNaN(value.getTime()) ? "—" : value.toISOString().slice(0, 10)
+  } else if (Array.isArray(value)) {
+    const items = value
+      .map((entry) => formatFrontmatterValue(entry, { inTableRow: false }))
+      .filter((entry) => entry !== "—")
+    formatted = items.length > 0 ? items.join(", ") : "—"
+  } else if (typeof value === "number") {
+    formatted = Number.isFinite(value) ? String(value) : "—"
+  } else if (typeof value === "boolean") {
+    formatted = String(value)
+  } else if (typeof value === "string") {
+    const cleaned = value.replace(/\r?\n+/g, " ").trim()
+    formatted = cleaned.length > 0 ? cleaned : "—"
+  } else {
+    formatted = "—"
+  }
+
+  if (inTableRow) {
+    return formatted.replace(/(?<!\\)\|/g, "\\|")
+  }
+  return formatted
+}
+
+function extractMetaBindTarget(innerInput) {
+  if (typeof innerInput !== "string") return null
+  let parenDepth = 0
+  let bracketDepth = 0
+  let braceDepth = 0
+  let quote = null
+  let lastColon = -1
+
+  for (let i = 0; i < innerInput.length; i++) {
+    const ch = innerInput[i]
+    if (quote) {
+      if (ch === "\\" && i + 1 < innerInput.length) {
+        i++
+        continue
+      }
+      if (ch === quote) quote = null
+      continue
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch
+    } else if (ch === "(") {
+      parenDepth++
+    } else if (ch === ")") {
+      if (parenDepth > 0) parenDepth--
+    } else if (ch === "[") {
+      bracketDepth++
+    } else if (ch === "]") {
+      if (bracketDepth > 0) bracketDepth--
+    } else if (ch === "{") {
+      braceDepth++
+    } else if (ch === "}") {
+      if (braceDepth > 0) braceDepth--
+    } else if (ch === ":" && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      lastColon = i
+    }
+  }
+
+  if (lastColon === -1) return null
+  let target = innerInput.slice(lastColon + 1).trim()
+  if (!target || target.startsWith("memory^")) return null
+  if (target.startsWith("frontmatter^")) {
+    target = target.slice("frontmatter^".length).trim()
+  }
+  if (!target || target.includes("#")) return null
+  return target
+}
+
+export function resolveObsidianInlineExpressions(
+  markdown,
+  { sourceFrontmatter = null, fileName = "" } = {},
+) {
+  const { frontmatter: exportedFrontmatter } = splitFrontmatter(markdown)
+  const fmMatch = markdown.match(/^(\uFEFF?---\r?\n(?:[\s\S]*?\r?\n)?---(?:\r?\n|$))/)
+  const prefix = fmMatch ? fmMatch[1] : ""
+  const body = markdown.slice(prefix.length)
+
+  const lookupFrontmatter = (rawPath) => {
+    const fromSource = getFrontmatterValue(sourceFrontmatter, rawPath)
+    if (fromSource !== undefined) return fromSource
+    return getFrontmatterValue(exportedFrontmatter, rawPath)
+  }
+
+  const parts = body.split(/(\r?\n)/)
+  let activeFence = null
+  let output = prefix
+
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = parts[i]
+    const eol = parts[i + 1] ?? ""
+
+    if (activeFence) {
+      const closePattern = new RegExp(
+        `^(?:\\s*>)*\\s*${activeFence.char}{${activeFence.length},}\\s*$`,
+      )
+      if (closePattern.test(line)) {
+        activeFence = null
+      }
+      output += line + eol
+      continue
+    }
+
+    const openMatch = line.match(/^(?:\s*>)*\s*(`{3,}|~{3,})(.*)$/)
+    if (openMatch) {
+      const fence = openMatch[1]
+      activeFence = {
+        char: fence[0],
+        length: fence.length,
+      }
+      output += line + eol
+      continue
+    }
+
+    const inTableRow = /(?<!\\)\|/.test(line)
+    const replacedLine = line.replace(/(?<!`)`([^`\n]+)`(?!`)/g, (fullMatch, inner) => {
+      const expr = inner.trim()
+
+      if (expr.startsWith("=")) {
+        const dvExpr = expr.slice(1).trim()
+        if (dvExpr === "this.file.name") {
+          return formatFrontmatterValue(fileName, { inTableRow })
+        }
+        if (dvExpr === "this.file.title") {
+          return formatFrontmatterValue(lookupFrontmatter("title") ?? fileName, { inTableRow })
+        }
+        if (dvExpr === "this.file.title") {
+          return formatFrontmatterValue(lookupFrontmatter("title") ?? fileName, { inTableRow })
+        }
+        const dvMatch = dvExpr.match(/^this(?:\.(.+)|(\[.+\]))$/)
+        if (dvMatch) {
+          const rawPath = dvMatch[1] ?? dvMatch[2]
+          return formatFrontmatterValue(lookupFrontmatter(rawPath), { inTableRow })
+        }
+        return fullMatch
+      }
+
+      const inputMatch = expr.match(/^INPUT\[([\s\S]+)\]$/)
+      if (inputMatch) {
+        const target = extractMetaBindTarget(inputMatch[1])
+        if (!target) return fullMatch
+        return formatFrontmatterValue(lookupFrontmatter(target), { inTableRow })
+      }
+
+      const viewMatch = expr.match(/^VIEW\[\{\s*([^}]+?)\s*\}\]$/)
+      if (viewMatch) {
+        return formatFrontmatterValue(lookupFrontmatter(viewMatch[1]), { inTableRow })
+      }
+
+      return fullMatch
+    })
+
+    output += replacedLine + eol
+  }
+
+  return output
+}
+
+export function resolveObsidianInlineFields(markdown, { frontmatter = null, noteName = "" } = {}) {
+  return resolveObsidianInlineExpressions(markdown, {
+    sourceFrontmatter: frontmatter,
+    fileName: noteName,
+  })
+}
+
+function loadSourceFrontmatter(exportedMarkdown, vaultDirectory) {
+  const { frontmatter } = splitFrontmatter(exportedMarkdown)
+  const rawSource = frontmatter?.["pfn-source"]
+  if (typeof rawSource !== "string" || rawSource.trim().length === 0) {
+    return { sourceFrontmatter: null, sourceFileName: null }
+  }
+
+  const sourceRel = rawSource
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/{2,}/g, "/")
+
+  if (!sourceRel || hasDotSegment(sourceRel)) {
+    return { sourceFrontmatter: null, sourceFileName: null }
+  }
+
+  const resolvedVault = resolve(vaultDirectory)
+  const sourcePath = resolve(resolvedVault, ...sourceRel.split("/"))
+  if (
+    !isWithinDirectory(sourcePath, resolvedVault) ||
+    !existsSync(sourcePath) ||
+    !statSync(sourcePath).isFile()
+  ) {
+    return { sourceFrontmatter: null, sourceFileName: null }
+  }
+
+  const { frontmatter: sourceFrontmatter } = splitFrontmatter(readFileSync(sourcePath, "utf8"))
+  const sourceFileName = posix.basename(sourceRel, ".md")
+  return { sourceFrontmatter, sourceFileName }
+}
+
+function transformPlayerFacingMarkdown(
+  rawMarkdown,
+  { sourcePath, vaultDirectory, playerFacingDirName },
+) {
+  const { sourceFrontmatter, sourceFileName } = loadSourceFrontmatter(rawMarkdown, vaultDirectory)
+  const fileName = sourceFileName ?? posix.basename(sourcePath.replaceAll("\\", "/"), ".md")
+  const resolved = resolveObsidianInlineExpressions(rawMarkdown, {
+    sourceFrontmatter,
+    fileName,
+  })
+  return rewritePlayerFacingLinks(resolved, playerFacingDirName)
+}
+
 export function rewritePlayerFacingLinks(
   sourceMarkdown,
   playerFacingDirName = DEFAULT_PLAYER_FACING_DIR,
@@ -1039,11 +1322,22 @@ export function syncVault({
     }
   }
 
-  for (const markdownFile of markdownFiles) {
-    const sourceMarkdown = rewritePlayerFacingLinks(
-      readFileSync(markdownFile, "utf8"),
+  const renderedMarkdownCache = new Map()
+  const getRenderedMarkdown = (sourcePath) => {
+    if (renderedMarkdownCache.has(sourcePath)) {
+      return renderedMarkdownCache.get(sourcePath)
+    }
+    const rendered = transformPlayerFacingMarkdown(readFileSync(sourcePath, "utf8"), {
+      sourcePath,
+      vaultDirectory: resolvedVault,
       playerFacingDirName,
-    )
+    })
+    renderedMarkdownCache.set(sourcePath, rendered)
+    return rendered
+  }
+
+  for (const markdownFile of markdownFiles) {
+    const sourceMarkdown = getRenderedMarkdown(markdownFile)
     const { assetRefs, markerRefs } = extractAssetReferences(sourceMarkdown)
 
     for (const ref of assetRefs) {
@@ -1088,10 +1382,7 @@ export function syncVault({
     const destPath = join(resolvedContent, ...relPosix.split("/"))
     const isMarkdown = posix.extname(relPosix.toLowerCase()) === ".md"
     const sourceBytes = isMarkdown
-      ? Buffer.from(
-          rewritePlayerFacingLinks(readFileSync(sourcePath, "utf8"), playerFacingDirName),
-          "utf8",
-        )
+      ? Buffer.from(getRenderedMarkdown(sourcePath), "utf8")
       : (sanitizedMarkerBytes.get(sourcePath) ?? readFileSync(sourcePath))
     const vaultRelPosix = isWithinDirectory(sourcePath, resolvedVault)
       ? relative(resolvedVault, sourcePath).replaceAll("\\", "/")

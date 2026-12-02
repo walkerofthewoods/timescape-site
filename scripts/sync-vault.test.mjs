@@ -18,6 +18,7 @@ import {
   extractPlayerFacingContent,
   normalizeReference,
   parseSyncCliArgs,
+  resolveObsidianInlineFields,
   rewritePlayerFacingLinks,
   syncVault,
 } from "./sync-vault.mjs"
@@ -891,6 +892,142 @@ test("syncVault excludes z_Templates from content, prunes stale template files, 
     assert.ok(!existsSync(join(content, "z_Templates/Hero.md")))
     assert.ok(!existsSync(join(content, "z_Templates/Old.md")))
     assert.ok(!existsSync(join(content, "z_Templates")))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("resolveObsidianInlineFields resolves Dataview and Meta Bind expressions cleanly", () => {
+  const input = [
+    "---",
+    "publish: true",
+    'ignored: "`=this.secret`"',
+    "---",
+    "",
+    "> [!infobox] Session Details",
+    "> # `=this.file.name`",
+    "> Type | Stat |",
+    "> ---|---|",
+    "> Victories earned (this session) | `INPUT[number:victoriesEarnedThisSession]` |",
+    "> In-world start time | `INPUT[text(placeholder('Day 1 - Morning: Start')):inWorldStartTime]` |",
+    "> In-world end time | `INPUT[text(placeholder('Day 1 - Evening')):inWorldEndTime]` |",
+    "> Session Date | `=this.sessionDate` |",
+    "> Active Factions | `=this.factions` |",
+    "> View Target | `VIEW[{respites}]` |",
+    "> Explicit Frontmatter | `INPUT[number:frontmatter^respites]` |",
+    "> Nested | `=this.stats.renown` |",
+    "> Missing Field | `=this.missingField` |",
+    "> Prototype Guard | `=this.__proto__` |",
+    "> Cross File | `INPUT[text:OtherNote#secret]` |",
+    "",
+    "```markdown",
+    "`=this.file.name`",
+    "`INPUT[number:victoriesEarnedThisSession]`",
+    "```",
+  ].join("\n")
+
+  const output = resolveObsidianInlineFields(input, {
+    noteName: "2026-12-01",
+    frontmatter: {
+      victoriesEarnedThisSession: 0,
+      inWorldStartTime: "Day 1 - Dusk",
+      inWorldEndTime: "",
+      sessionDate: new Date("2026-12-01T00:00:00Z"),
+      factions: ["[[House Vorona|Vorona]]", "[[The Rasp]]"],
+      respites: 2,
+      stats: { renown: 3 },
+    },
+  })
+
+  assert.match(output, /^ignored: "`=this\.secret`"/m)
+  assert.match(output, /> # 2026-12-01/)
+  assert.match(output, /> Victories earned \(this session\) \| 0 \|/)
+  assert.match(output, /> In-world start time \| Day 1 - Dusk \|/)
+  assert.match(output, /> In-world end time \| — \|/)
+  assert.match(output, /> Session Date \| 2026-12-01 \|/)
+  assert.match(output, /> Active Factions \| \[\[House Vorona\\\|Vorona\]\], \[\[The Rasp\]\] \|/)
+  assert.match(output, /> View Target \| 2 \|/)
+  assert.match(output, /> Explicit Frontmatter \| 2 \|/)
+  assert.match(output, /> Nested \| 3 \|/)
+  assert.match(output, /> Missing Field \| — \|/)
+  assert.match(output, /> Prototype Guard \| — \|/)
+  assert.match(output, /> Cross File \| `INPUT\[text:OtherNote#secret\]` \|/)
+  assert.match(
+    output,
+    /```markdown\n`=this\.file\.name`\n`INPUT\[number:victoriesEarnedThisSession\]`\n```/,
+  )
+})
+
+test("syncVault resolves inline expressions from pfn-source frontmatter without GM leakage or drift", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(
+      vault,
+      "Campaigns/Session Journals/2026-12-01.md",
+      [
+        "---",
+        "victoriesEarnedThisSession: 0",
+        "inWorldStartTime: Day 1 - Dusk",
+        "inWorldEndTime: Day 1 - Dusk",
+        "timePassedDays: 0",
+        "timePassedHours: 0",
+        "respites: 0",
+        "gmSecretPrep: DO_NOT_LEAK_FRONTMATTER",
+        "---",
+        "",
+        "::pf",
+        "> [!infobox] Session Details",
+        "> # `=this.file.name`",
+        "> Type | Stat |",
+        "> ---|---|",
+        "> Victories earned (this session) | `INPUT[number:victoriesEarnedThisSession]` |",
+        "> In-world start time | `INPUT[text(placeholder('Day 1 - Morning')):inWorldStartTime]` |",
+        "> In-world end time | `INPUT[text(placeholder('Day 1 - Evening')):inWorldEndTime]` |",
+        "> Days elapsed | `INPUT[number:timePassedDays]` |",
+        "> Hours elapsed | `INPUT[number:timePassedHours]` |",
+        "> Respites | `INPUT[number:respites]` |",
+        "::/pf",
+        "",
+        "DO_NOT_LEAK_BODY",
+      ].join("\n"),
+    )
+
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/Session Journals/2026-12-01.md",
+      [
+        "---",
+        "publish: true",
+        'pfn-source: "Campaigns/Session Journals/2026-12-01.md"',
+        "---",
+        "",
+        "> [!infobox] Session Details",
+        "> # `=this.file.name`",
+        "> Type | Stat |",
+        "> ---|---|",
+        "> Victories earned (this session) | `INPUT[number:victoriesEarnedThisSession]` |",
+        "> In-world start time | `INPUT[text(placeholder('Day 1 - Morning')):inWorldStartTime]` |",
+        "> In-world end time | `INPUT[text(placeholder('Day 1 - Evening')):inWorldEndTime]` |",
+        "> Days elapsed | `INPUT[number:timePassedDays]` |",
+        "> Hours elapsed | `INPUT[number:timePassedHours]` |",
+        "> Respites | `INPUT[number:respites]` |",
+      ].join("\n"),
+    )
+
+    const result = syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.deepEqual(result.playerFacingDrift, [])
+    const synced = readFileSync(join(content, "Campaigns/Session Journals/2026-12-01.md"), "utf8")
+    assert.match(synced, /> # 2026-12-01/)
+    assert.match(synced, /> Victories earned \(this session\) \| 0 \|/)
+    assert.match(synced, /> In-world start time \| Day 1 - Dusk \|/)
+    assert.match(synced, /> Respites \| 0 \|/)
+    assert.doesNotMatch(synced, /INPUT\[|=this\./)
+    assert.doesNotMatch(synced, /DO_NOT_LEAK_FRONTMATTER|DO_NOT_LEAK_BODY/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
