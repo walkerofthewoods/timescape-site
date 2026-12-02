@@ -838,3 +838,43 @@ test("syncVault resolves inline expressions from pfn-source frontmatter without 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault publishes renamed Obsidian notes under canonical pfn-source paths and excludes notes moved to z_Templates", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(
+      vault,
+      "Campaigns/Heroes/Kamandar-e Siyah.md",
+      "::pf\nPublic bio.\n::/pf\n\nGM SECRET NOTES\n",
+    )
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/Heroes/Rob.md",
+      '---\npublish: true\npfn-source: "Campaigns/Heroes/Kamandar-e Siyah.md"\n---\n\nPublic bio.\n',
+    )
+
+    writeFixtureFile(vault, "z_Templates/Moved.md", "::pf\nMoved template.\n::/pf\n")
+    writeFixtureFile(
+      vault,
+      "z_player_facing/OldMoved.md",
+      '---\npublish: true\npfn-source: "z_Templates/Moved.md"\n---\n\nMoved template.\n',
+    )
+
+    writeFixtureFile(content, "Campaigns/Heroes/Rob.md", "---\npublish: true\n---\nOld Rob.\n")
+
+    const result = syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.deepEqual(result.playerFacingDrift, [])
+    assert.ok(existsSync(join(content, "Campaigns/Heroes/Kamandar-e Siyah.md")))
+    assert.ok(!existsSync(join(content, "Campaigns/Heroes/Rob.md")))
+    assert.ok(!existsSync(join(content, "OldMoved.md")))
+    const synced = readFileSync(join(content, "Campaigns/Heroes/Kamandar-e Siyah.md"), "utf8")
+    assert.doesNotMatch(synced, /GM SECRET NOTES/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

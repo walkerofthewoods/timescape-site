@@ -3,6 +3,7 @@ import { posix, resolve } from "node:path"
 import {
   DEFAULT_PLAYER_FACING_DIR,
   hasDotSegment,
+  isInIgnoredDir,
   isWithinDirectory,
   splitFrontmatter,
 } from "./utils.mjs"
@@ -312,15 +313,11 @@ export function resolveObsidianInlineFields(markdown, { frontmatter = null, note
   return output
 }
 
-/**
- * Read only the YAML frontmatter and note basename from the `pfn-source` note referenced by an
- * exported Markdown file (never reading GM body content).
- */
-export function loadSourceFrontmatter(exportedMarkdown, vaultDirectory) {
+function resolveSafeSourcePath(exportedMarkdown, vaultDirectory) {
   const { frontmatter } = splitFrontmatter(exportedMarkdown)
   const rawSource = frontmatter?.["pfn-source"]
   if (typeof rawSource !== "string" || rawSource.trim().length === 0) {
-    return { sourceFrontmatter: null, sourceFileName: null }
+    return null
   }
 
   const sourceRel = rawSource
@@ -330,7 +327,7 @@ export function loadSourceFrontmatter(exportedMarkdown, vaultDirectory) {
     .replace(/\/{2,}/g, "/")
 
   if (!sourceRel || hasDotSegment(sourceRel)) {
-    return { sourceFrontmatter: null, sourceFileName: null }
+    return null
   }
 
   const resolvedVault = resolve(vaultDirectory)
@@ -340,12 +337,46 @@ export function loadSourceFrontmatter(exportedMarkdown, vaultDirectory) {
     !existsSync(sourcePath) ||
     !statSync(sourcePath).isFile()
   ) {
-    return { sourceFrontmatter: null, sourceFileName: null }
+    return null
   }
 
+  return { sourceRel, sourcePath }
+}
+
+/**
+ * Read only the YAML frontmatter, canonical vault path, and note basename from the `pfn-source`
+ * note referenced by an exported Markdown file (never reading GM body content).
+ */
+export function loadSourceFrontmatter(exportedMarkdown, vaultDirectory) {
+  const resolved = resolveSafeSourcePath(exportedMarkdown, vaultDirectory)
+  if (!resolved) {
+    return { sourceFrontmatter: null, sourceFileName: null, sourceRelPath: null }
+  }
+
+  const { sourceRel, sourcePath } = resolved
   const { frontmatter: sourceFrontmatter } = splitFrontmatter(readFileSync(sourcePath, "utf8"))
   const sourceFileName = posix.basename(sourceRel, ".md")
-  return { sourceFrontmatter, sourceFileName }
+  return { sourceFrontmatter, sourceFileName, sourceRelPath: sourceRel }
+}
+
+/**
+ * Resolve the canonical published path for an exported Markdown file using its `pfn-source`
+ * path when valid (so Obsidian renames propagate to web URLs/titles automatically).
+ * Returns `null` when the source note moved into an ignored directory.
+ */
+export function resolvePublishedRelPath(
+  rawMarkdown,
+  fallbackRelPosix,
+  { vaultDirectory, ignoredDirs = [] } = {},
+) {
+  const resolved = vaultDirectory ? resolveSafeSourcePath(rawMarkdown, vaultDirectory) : null
+  if (resolved && resolved.sourceRel.toLowerCase().endsWith(".md")) {
+    if (isInIgnoredDir(resolved.sourceRel, ignoredDirs)) {
+      return null
+    }
+    return resolved.sourceRel
+  }
+  return fallbackRelPosix
 }
 
 /**

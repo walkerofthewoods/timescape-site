@@ -26,6 +26,7 @@ import {
 } from "./vault/maps.mjs"
 import {
   resolveObsidianInlineFields,
+  resolvePublishedRelPath,
   rewritePlayerFacingLinks,
   transformPlayerFacingMarkdown,
 } from "./vault/markdown.mjs"
@@ -60,6 +61,7 @@ export {
   normalizeReference,
   readVaultGitTimestamps,
   resolveObsidianInlineFields,
+  resolvePublishedRelPath,
   rewritePlayerFacingLinks,
   sanitizeMarkerDataForPlayers,
 }
@@ -106,8 +108,25 @@ export function syncVault({
   const desiredFiles = new Map()
   for (const sourceFile of playerFacingFiles) {
     const relPosix = relative(playerFacingDirectory, sourceFile).replaceAll("\\", "/")
-    desiredFiles.set(relPosix, sourceFile)
+    let destRelPosix = relPosix
+    if (posix.extname(relPosix.toLowerCase()) === ".md") {
+      const rawMarkdown = readFileSync(sourceFile, "utf8")
+      destRelPosix = resolvePublishedRelPath(rawMarkdown, relPosix, {
+        vaultDirectory: resolvedVault,
+        ignoredDirs: ignoredPlayerFacingDirs,
+      })
+      if (destRelPosix === null) continue
+    }
+
+    const existing = desiredFiles.get(destRelPosix)
+    if (!existing || relPosix === destRelPosix) {
+      desiredFiles.set(destRelPosix, sourceFile)
+    }
   }
+
+  const markdownFiles = [...desiredFiles.entries()]
+    .filter(([relPosix]) => posix.extname(relPosix.toLowerCase()) === ".md")
+    .map(([, sourcePath]) => sourcePath)
 
   if (!desiredFiles.has("index.md") && fallbackIndexPath && existsSync(fallbackIndexPath)) {
     desiredFiles.set("index.md", resolve(fallbackIndexPath))
@@ -121,10 +140,6 @@ export function syncVault({
     allowedAssetDirPaths,
     shortestPathIndex,
   }
-
-  const markdownFiles = playerFacingFiles.filter(
-    (file) => posix.extname(file.toLowerCase()) === ".md",
-  )
 
   const requiredAssets = new Set()
   const resolvedMarkers = new Map()

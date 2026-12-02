@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { resolveObsidianInlineFields, rewritePlayerFacingLinks } from "./markdown.mjs"
+import {
+  resolveObsidianInlineFields,
+  resolvePublishedRelPath,
+  rewritePlayerFacingLinks,
+} from "./markdown.mjs"
 
 test("rewritePlayerFacingLinks strips z_player_facing prefixes from wikilinks and markdown links in prose only", () => {
   const input = [
@@ -94,5 +98,15 @@ test("resolveObsidianInlineFields resolves Dataview and Meta Bind expressions cl
   assert.match(
     output,
     /```markdown\n`=this\.file\.name`\n`INPUT\[number:victoriesEarnedThisSession\]`\n```/,
+  )
+})
+
+test("resolvePublishedRelPath falls back cleanly when no vault directory is provided", () => {
+  assert.equal(
+    resolvePublishedRelPath(
+      '---\npfn-source: "Campaigns/Heroes/New.md"\n---\nBody',
+      "Campaigns/Heroes/Old.md",
+    ),
+    "Campaigns/Heroes/Old.md",
   )
 })
