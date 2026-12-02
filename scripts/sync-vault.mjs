@@ -25,6 +25,7 @@ import {
   sanitizeMarkerDataForPlayers,
 } from "./vault/maps.mjs"
 import {
+  remapPublishedLink,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -60,6 +61,7 @@ export {
   normalizeMapIconKey,
   normalizeReference,
   readVaultGitTimestamps,
+  remapPublishedLink,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -106,6 +108,8 @@ export function syncVault({
   })
 
   const desiredFiles = new Map()
+  const publishedPathRemap = new Map()
+  const sourceRelByPath = new Map()
   for (const sourceFile of playerFacingFiles) {
     const relPosix = relative(playerFacingDirectory, sourceFile).replaceAll("\\", "/")
     let destRelPosix = relPosix
@@ -116,11 +120,15 @@ export function syncVault({
         ignoredDirs: ignoredPlayerFacingDirs,
       })
       if (destRelPosix === null) continue
+      if (relPosix !== destRelPosix) {
+        publishedPathRemap.set(relPosix, destRelPosix)
+      }
     }
 
     const existing = desiredFiles.get(destRelPosix)
     if (!existing || relPosix === destRelPosix) {
       desiredFiles.set(destRelPosix, sourceFile)
+      sourceRelByPath.set(sourceFile, { sourceRelPosix: relPosix, destRelPosix })
     }
   }
 
@@ -150,10 +158,14 @@ export function syncVault({
   const getTransformedMarkdown = (sourcePath) => {
     let cached = transformedMarkdownByPath.get(sourcePath)
     if (cached === undefined) {
+      const relInfo = sourceRelByPath.get(sourcePath)
       cached = transformPlayerFacingMarkdown(readFileSync(sourcePath, "utf8"), {
         sourcePath,
         vaultDirectory: resolvedVault,
         playerFacingDirName,
+        pathRemap: publishedPathRemap,
+        sourceRelPosix: relInfo?.sourceRelPosix ?? null,
+        destRelPosix: relInfo?.destRelPosix ?? null,
       })
       transformedMarkdownByPath.set(sourcePath, cached)
     }
@@ -189,7 +201,10 @@ export function syncVault({
   for (const markerFile of resolvedMarkers.keys()) {
     try {
       const parsedMarkerData = JSON.parse(readFileSync(markerFile, "utf8"))
-      const sanitizedMarkerData = sanitizeMarkerDataForPlayers(parsedMarkerData)
+      const sanitizedMarkerData = sanitizeMarkerDataForPlayers(parsedMarkerData, {
+        pathRemap: publishedPathRemap,
+        playerFacingDirName,
+      })
       sanitizedMarkerBytes.set(
         markerFile,
         Buffer.from(`${JSON.stringify(sanitizedMarkerData, null, 2)}\n`, "utf8"),

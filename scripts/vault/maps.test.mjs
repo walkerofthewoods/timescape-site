@@ -55,3 +55,42 @@ test("normalizeMapIconKey, isHiddenOrGmLayer, and sanitizeMarkerDataForPlayers f
   assert.deepEqual(sanitized.overlays, [{ path: "z_Assets/Public.png", visible: true }])
   assert.deepEqual(sanitized.pinSizeOverrides, { "pin-red": 36, star: 24 })
 })
+
+test("sanitizeMarkerDataForPlayers remaps moved and renamed marker links while filtering GM markers", () => {
+  const pathRemap = new Map([
+    [
+      "Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md",
+      "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md",
+    ],
+  ])
+
+  const sanitized = sanitizeMarkerDataForPlayers(
+    {
+      layers: [
+        { id: "default", name: "Default", visible: true },
+        { id: "gm-only", name: "GM Only", visible: false },
+      ],
+      markers: [
+        {
+          id: "m1",
+          layer: "default",
+          link: "z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates",
+        },
+        {
+          id: "m2",
+          layer: "gm-only",
+          link: "Campaigns/The Condemned/Locations/Secret",
+        },
+      ],
+    },
+    { pathRemap },
+  )
+
+  assert.deepEqual(sanitized.markers, [
+    {
+      id: "m1",
+      layer: "default",
+      link: "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates",
+    },
+  ])
+})

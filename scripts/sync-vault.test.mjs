@@ -878,3 +878,105 @@ test("syncVault publishes renamed Obsidian notes under canonical pfn-source path
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault remaps stale player-facing links and map markers after Obsidian renames and moves", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(
+      vault,
+      "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md",
+      "::pf\nPublic abbey description.\n::/pf\n",
+    )
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md",
+      '---\npublish: true\npfn-source: "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md"\n---\n\nPublic abbey description.\n',
+    )
+
+    writeFixtureFile(
+      vault,
+      "Campaigns/The Condemned/Heroes/Lucien Vale.md",
+      "::pf\nPublic hero bio.\n::/pf\n",
+    )
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/The Condemned/Heroes/Scott.md",
+      '---\npublish: true\npfn-source: "Campaigns/The Condemned/Heroes/Lucien Vale.md"\n---\n\nPublic hero bio.\n',
+    )
+
+    const journalBody = [
+      "[[z_player_facing/Campaigns/The Condemned/Heroes/Scott|Lucien]] forged a note before visiting [[z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates|the Abbey]].",
+      "",
+      "Also see [Scott](z_player_facing/Campaigns/The%20Condemned/Heroes/Scott.md).",
+    ].join("\n")
+
+    writeFixtureFile(
+      vault,
+      "Campaigns/The Condemned/Session Journals/2026-12-01.md",
+      `::pf\n${journalBody}\n::/pf\n`,
+    )
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/The Condemned/Session Journals/2026-12-01.md",
+      `---\npublish: true\npfn-source: "Campaigns/The Condemned/Session Journals/2026-12-01.md"\n---\n\n${journalBody}\n`,
+    )
+
+    writeFixtureFile(
+      vault,
+      "Campaigns/The Condemned/Locations/Capital/Capital.md",
+      "::pf\n```zoommap\nimageBases:\n  - path: z_Assets/Capital.png\n```\n::/pf\n",
+    )
+    writeFixtureFile(
+      vault,
+      "z_player_facing/Campaigns/The Condemned/Locations/Capital/Capital.md",
+      '---\npublish: true\npfn-source: "Campaigns/The Condemned/Locations/Capital/Capital.md"\n---\n\n```zoommap\nimageBases:\n  - path: z_Assets/Capital.png\n```\n',
+    )
+    writeFixtureFile(vault, "z_Assets/Capital.png", "png-bytes")
+    writeFixtureFile(
+      vault,
+      "z_Assets/Capital.png.markers.json",
+      JSON.stringify({
+        layers: [{ id: "default", name: "Default", visible: true }],
+        markers: [
+          {
+            id: "abbey",
+            layer: "default",
+            link: "z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates",
+          },
+        ],
+      }),
+    )
+
+    const result = syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.deepEqual(result.playerFacingDrift, [])
+    const syncedJournal = readFileSync(
+      join(content, "Campaigns/The Condemned/Session Journals/2026-12-01.md"),
+      "utf8",
+    )
+    assert.match(syncedJournal, /\[\[Campaigns\/The Condemned\/Heroes\/Lucien Vale\|Lucien\]\]/)
+    assert.match(
+      syncedJournal,
+      /\[\[Campaigns\/The Condemned\/Locations\/Capital\/Abbey of Saint Iphicrates\|the Abbey\]\]/,
+    )
+    assert.match(
+      syncedJournal,
+      /\[Scott\]\(Campaigns\/The%20Condemned\/Heroes\/Lucien%20Vale\.md\)/,
+    )
+    assert.doesNotMatch(syncedJournal, /z_player_facing\//)
+
+    const syncedMarkers = JSON.parse(
+      readFileSync(join(content, "z_Assets/Capital.png.markers.json"), "utf8"),
+    )
+    assert.equal(
+      syncedMarkers.markers[0].link,
+      "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates",
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

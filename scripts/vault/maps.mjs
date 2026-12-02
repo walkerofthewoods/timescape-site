@@ -1,3 +1,4 @@
+import { remapPublishedLink } from "./markdown.mjs"
 import { normalizeReference } from "./utils.mjs"
 
 export const GM_LAYER_PATTERN = /(?:^|[-_\s])gm(?:[-_\s]|$)/i
@@ -28,7 +29,10 @@ export function isHiddenOrGmLayer(layer) {
  * Strip hidden/GM layers, markers, drawings, overlays, and `secondScreen` state
  * from Zoom Map marker JSON before publishing to player-facing content.
  */
-export function sanitizeMarkerDataForPlayers(markerData) {
+export function sanitizeMarkerDataForPlayers(
+  markerData,
+  { pathRemap = null, playerFacingDirName } = {},
+) {
   if (!markerData || typeof markerData !== "object" || Array.isArray(markerData)) {
     return markerData
   }
@@ -54,11 +58,28 @@ export function sanitizeMarkerDataForPlayers(markerData) {
         const layerId = String(marker.layer ?? "")
         return !hiddenMarkerLayers.has(layerId) && !GM_LAYER_PATTERN.test(layerId)
       })
-      .map((marker) =>
-        typeof marker.iconKey === "string"
-          ? { ...marker, iconKey: normalizeMapIconKey(marker.iconKey) }
-          : marker,
-      )
+      .map((marker) => {
+        let updated = marker
+        if (typeof marker.iconKey === "string") {
+          const normalizedIcon = normalizeMapIconKey(marker.iconKey)
+          if (normalizedIcon !== marker.iconKey) {
+            updated = { ...updated, iconKey: normalizedIcon }
+          }
+        }
+        if (pathRemap && typeof marker.link === "string") {
+          const remappedLink = remapPublishedLink(marker.link, {
+            playerFacingDirName,
+            pathRemap,
+          })
+          if (remappedLink !== marker.link) {
+            updated =
+              updated === marker
+                ? { ...marker, link: remappedLink }
+                : { ...updated, link: remappedLink }
+          }
+        }
+        return updated
+      })
   }
 
   if (markerData.pinSizeOverrides && typeof markerData.pinSizeOverrides === "object") {

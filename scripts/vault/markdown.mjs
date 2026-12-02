@@ -51,19 +51,144 @@ function rewriteLineProseSegments(line, rewriteSegment) {
   return result
 }
 
-function stripPlayerFacingPrefix(target, prefixPattern) {
-  const leadingWs = target.match(/^\s*/)?.[0] ?? ""
-  const trimmedStart = target.slice(leadingWs.length)
-  if (/^(?:[a-z][a-z0-9+.-]+:|\/\/|#)/i.test(trimmedStart)) return target
-  return leadingWs + trimmedStart.replace(prefixPattern, "")
+function buildPlayerFacingPrefixPattern(playerFacingDirName) {
+  if (typeof playerFacingDirName !== "string") return null
+  const normalizedDir = playerFacingDirName
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/|\/)+|\/+$/g, "")
+  if (!normalizedDir) return null
+  const escapedDir = normalizedDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\//g, "[/\\\\]")
+  return new RegExp(`^(?:\\./|/)?${escapedDir}[/\\\\]`, "i")
 }
 
-function rewriteProseSegment(segment, prefixPattern) {
+function normalizeRemapRelPath(rawPath) {
+  return String(rawPath ?? "")
+    .trim()
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/{2,}/g, "/")
+}
+
+function buildPathRemapIndex(pathRemap) {
+  const index = new Map()
+  if (!pathRemap) return index
+
+  const entries =
+    pathRemap instanceof Map
+      ? pathRemap.entries()
+      : typeof pathRemap === "object"
+        ? Object.entries(pathRemap)
+        : []
+
+  for (const [oldRelPosix, newRelPosix] of entries) {
+    const oldNorm = normalizeRemapRelPath(oldRelPosix)
+    const newNorm = normalizeRemapRelPath(newRelPosix)
+    if (!oldNorm || !newNorm) continue
+
+    const target = {
+      withExt: /\.md$/i.test(newNorm) ? newNorm : `${newNorm}.md`,
+      withoutExt: newNorm.replace(/\.md$/i, ""),
+    }
+    index.set(oldNorm.toLowerCase(), target)
+    index.set(oldNorm.replace(/\.md$/i, "").toLowerCase(), target)
+  }
+
+  return index
+}
+
+function encodeMarkdownLinkPath(posixPath) {
+  return encodeURI(posixPath).replace(/\(/g, "%28").replace(/\)/g, "%29")
+}
+
+function rewriteLinkTarget(
+  target,
+  prefixPattern,
+  remapIndex,
+  {
+    isMarkdownLink = false,
+    isAngleBracketed = false,
+    sourceRelPosix = null,
+    destRelPosix = null,
+  } = {},
+) {
+  const leadingWs = target.match(/^\s*/)?.[0] ?? ""
+  const trimmedStart = target.slice(leadingWs.length)
+  const trailingWs = trimmedStart.match(/\s*$/)?.[0] ?? ""
+  const trimmed = trimmedStart.slice(0, trimmedStart.length - trailingWs.length)
+  if (!trimmed || /^(?:[a-z][a-z0-9+.-]+:|\/\/|#)/i.test(trimmed)) return target
+
+  const stripped = prefixPattern ? trimmed.replace(prefixPattern, "") : trimmed
+  if (!remapIndex || remapIndex.size === 0) {
+    return leadingWs + stripped + trailingWs
+  }
+
+  const suffixMatch = stripped.match(isMarkdownLink ? /[?#]/ : /#/)
+  const splitIdx = suffixMatch ? suffixMatch.index : -1
+  const rawPathPart = splitIdx === -1 ? stripped : stripped.slice(0, splitIdx)
+  const suffix = splitIdx === -1 ? "" : stripped.slice(splitIdx)
+  if (!rawPathPart) {
+    return leadingWs + stripped + trailingWs
+  }
+
+  let decodedPathPart = rawPathPart
+  if (isMarkdownLink) {
+    try {
+      decodedPathPart = decodeURIComponent(rawPathPart)
+    } catch {
+      decodedPathPart = rawPathPart
+    }
+  }
+
+  const slashNormalized = decodedPathPart.replaceAll("\\", "/")
+  const hadLeadingSlash = /^\/(?!\/)/.test(slashNormalized)
+  const isRelative = slashNormalized.startsWith("./") || slashNormalized.startsWith("../")
+
+  let lookupPath
+  let matchedViaRelative = false
+  if (isMarkdownLink && isRelative && sourceRelPosix) {
+    const baseDir = posix.dirname(sourceRelPosix.replaceAll("\\", "/"))
+    const joined = posix.normalize(
+      baseDir === "." ? slashNormalized : `${baseDir}/${slashNormalized}`,
+    )
+    if (!joined.startsWith("../") && joined !== "..") {
+      lookupPath = joined.replace(/^\/+/, "")
+      matchedViaRelative = true
+    } else {
+      lookupPath = slashNormalized.replace(/^(?:\.\/|\/)+/, "").replace(/\/{2,}/g, "/")
+    }
+  } else {
+    lookupPath = slashNormalized.replace(/^(?:\.\/|\/)+/, "").replace(/\/{2,}/g, "/")
+  }
+
+  const entry = remapIndex.get(lookupPath.toLowerCase())
+  if (!entry) {
+    return leadingWs + stripped + trailingWs
+  }
+
+  let remappedPath = /\.md$/i.test(lookupPath) ? entry.withExt : entry.withoutExt
+  if (matchedViaRelative && destRelPosix) {
+    const destDir = posix.dirname(destRelPosix.replaceAll("\\", "/"))
+    const relPath = posix.relative(destDir, remappedPath)
+    remappedPath = relPath.startsWith("./") || relPath.startsWith("../") ? relPath : `./${relPath}`
+  } else if (hadLeadingSlash && !(prefixPattern && prefixPattern.test(trimmed))) {
+    remappedPath = `/${remappedPath}`
+  }
+
+  if (isMarkdownLink && !isAngleBracketed) {
+    remappedPath = encodeMarkdownLinkPath(remappedPath)
+  }
+
+  return leadingWs + remappedPath + suffix + trailingWs
+}
+
+function rewriteProseSegment(segment, prefixPattern, remapIndex, linkContext) {
   let rewritten = segment.replace(/(!?\[\[)([^\]\r\n]+)(\]\])/g, (_match, open, inner, close) => {
     const pipeIdx = inner.indexOf("|")
-    const target = pipeIdx === -1 ? inner : inner.slice(0, pipeIdx)
-    const aliasPart = pipeIdx === -1 ? "" : inner.slice(pipeIdx)
-    return `${open}${stripPlayerFacingPrefix(target, prefixPattern)}${aliasPart}${close}`
+    const splitIdx = pipeIdx > 0 && inner[pipeIdx - 1] === "\\" ? pipeIdx - 1 : pipeIdx
+    const target = splitIdx === -1 ? inner : inner.slice(0, splitIdx)
+    const aliasPart = splitIdx === -1 ? "" : inner.slice(splitIdx)
+    return `${open}${rewriteLinkTarget(target, prefixPattern, remapIndex)}${aliasPart}${close}`
   })
 
   rewritten = rewritten.replace(
@@ -71,12 +196,20 @@ function rewriteProseSegment(segment, prefixPattern) {
     (_match, open, dest, close) => {
       if (dest.startsWith("<") && dest.endsWith(">")) {
         const inner = dest.slice(1, -1)
-        return `${open}<${stripPlayerFacingPrefix(inner, prefixPattern)}>${close}`
+        return `${open}<${rewriteLinkTarget(inner, prefixPattern, remapIndex, {
+          ...linkContext,
+          isMarkdownLink: true,
+          isAngleBracketed: true,
+        })}>${close}`
       }
       const titleMatch = dest.match(/^(\s*)(.+?)(\s+(?:"[^"]*"|'[^']*')\s*)?$/)
       if (!titleMatch) return `${open}${dest}${close}`
       const [, leading = "", rawUrl, trailing = ""] = titleMatch
-      return `${open}${leading}${stripPlayerFacingPrefix(rawUrl, prefixPattern)}${trailing}${close}`
+      return `${open}${leading}${rewriteLinkTarget(rawUrl, prefixPattern, remapIndex, {
+        ...linkContext,
+        isMarkdownLink: true,
+        isAngleBracketed: false,
+      })}${trailing}${close}`
     },
   )
 
@@ -380,20 +513,48 @@ export function resolvePublishedRelPath(
 }
 
 /**
- * Strip `z_player_facing/` prefixes from wikilinks and Markdown links in prose.
+ * Rewrite a single player-facing link target (such as a Zoom Map marker link) by stripping any
+ * `z_player_facing/` prefix and remapping stale exported paths via `pathRemap`.
+ */
+export function remapPublishedLink(
+  rawLink,
+  { playerFacingDirName = DEFAULT_PLAYER_FACING_DIR, pathRemap = null } = {},
+) {
+  if (typeof rawLink !== "string" || !rawLink.trim()) return rawLink
+  const prefixPattern = buildPlayerFacingPrefixPattern(playerFacingDirName)
+  const remapIndex = buildPathRemapIndex(pathRemap)
+  if (!prefixPattern && remapIndex.size === 0) return rawLink
+
+  const leadingWs = rawLink.match(/^\s*/)?.[0] ?? ""
+  const trimmedStart = rawLink.slice(leadingWs.length)
+  const trailingWs = trimmedStart.match(/\s*$/)?.[0] ?? ""
+  const trimmed = trimmedStart.slice(0, trimmedStart.length - trailingWs.length)
+
+  if (trimmed.startsWith("[[") && trimmed.endsWith("]]")) {
+    const inner = trimmed.slice(2, -2)
+    const pipeIdx = inner.indexOf("|")
+    const splitIdx = pipeIdx > 0 && inner[pipeIdx - 1] === "\\" ? pipeIdx - 1 : pipeIdx
+    const target = splitIdx === -1 ? inner : inner.slice(0, splitIdx)
+    const aliasPart = splitIdx === -1 ? "" : inner.slice(splitIdx)
+    return `${leadingWs}[[${rewriteLinkTarget(target, prefixPattern, remapIndex)}${aliasPart}]]${trailingWs}`
+  }
+
+  return rewriteLinkTarget(rawLink, prefixPattern, remapIndex)
+}
+
+/**
+ * Strip `z_player_facing/` prefixes from wikilinks and Markdown links in prose,
+ * and remap stale exported paths to canonical published paths when `pathRemap` is provided.
  */
 export function rewritePlayerFacingLinks(
   sourceMarkdown,
   playerFacingDirName = DEFAULT_PLAYER_FACING_DIR,
+  { pathRemap = null, sourceRelPosix = null, destRelPosix = null } = {},
 ) {
-  const normalizedDir = playerFacingDirName
-    .trim()
-    .replaceAll("\\", "/")
-    .replace(/^(?:\.\/|\/)+|\/+$/g, "")
-  if (!normalizedDir) return sourceMarkdown
-
-  const escapedDir = normalizedDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\//g, "[/\\\\]")
-  const prefixPattern = new RegExp(`^(?:\\./|/)?${escapedDir}[/\\\\]`, "i")
+  const prefixPattern = buildPlayerFacingPrefixPattern(playerFacingDirName)
+  const remapIndex = buildPathRemapIndex(pathRemap)
+  if (!prefixPattern && remapIndex.size === 0) return sourceMarkdown
+  const linkContext = { sourceRelPosix, destRelPosix }
 
   const parts = sourceMarkdown.split(/(\r?\n)/)
   let activeFence = null
@@ -424,7 +585,7 @@ export function rewritePlayerFacingLinks(
     }
 
     output += rewriteLineProseSegments(line, (segment) =>
-      rewriteProseSegment(segment, prefixPattern),
+      rewriteProseSegment(segment, prefixPattern, remapIndex, linkContext),
     )
     output += eol
   }
@@ -434,11 +595,19 @@ export function rewritePlayerFacingLinks(
 
 /**
  * Apply the full player-facing Markdown transformation pipeline:
- * resolve Obsidian inline fields from `pfn-source` frontmatter, then strip PFN link prefixes.
+ * resolve Obsidian inline fields from `pfn-source` frontmatter, then strip PFN link prefixes
+ * and remap renamed/moved link targets.
  */
 export function transformPlayerFacingMarkdown(
   rawMarkdown,
-  { sourcePath, vaultDirectory, playerFacingDirName },
+  {
+    sourcePath,
+    vaultDirectory,
+    playerFacingDirName,
+    pathRemap = null,
+    sourceRelPosix = null,
+    destRelPosix = null,
+  },
 ) {
   const { sourceFrontmatter, sourceFileName } = loadSourceFrontmatter(rawMarkdown, vaultDirectory)
   const noteName = sourceFileName ?? posix.basename(sourcePath.replaceAll("\\", "/"), ".md")
@@ -446,5 +615,9 @@ export function transformPlayerFacingMarkdown(
     frontmatter: sourceFrontmatter,
     noteName,
   })
-  return rewritePlayerFacingLinks(resolved, playerFacingDirName)
+  return rewritePlayerFacingLinks(resolved, playerFacingDirName, {
+    pathRemap,
+    sourceRelPosix,
+    destRelPosix,
+  })
 }

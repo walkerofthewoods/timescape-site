@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  remapPublishedLink,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -108,5 +109,84 @@ test("resolvePublishedRelPath falls back cleanly when no vault directory is prov
       "Campaigns/Heroes/Old.md",
     ),
     "Campaigns/Heroes/Old.md",
+  )
+})
+
+test("rewritePlayerFacingLinks remaps renamed and moved link targets across wikilinks and markdown links", () => {
+  const pathRemap = new Map([
+    [
+      "Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md",
+      "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md",
+    ],
+    ["Campaigns/The Condemned/Heroes/Scott.md", "Campaigns/The Condemned/Heroes/Lucien Vale.md"],
+  ])
+
+  const input = [
+    "- [[z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates|the Abbey]]",
+    "- [[Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md#Inner Sanctum|Sanctum]]",
+    "- [[z_player_facing/campaigns/the condemned/heroes/scott|Lucien]]",
+    "- ![[z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates]]",
+    "| [[z_player_facing/Campaigns/The Condemned/Heroes/Scott\\|Scott]] |",
+    "- [Abbey](<z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md>)",
+    '- [Lucien](z_player_facing/Campaigns/The%20Condemned/Heroes/Scott.md "Hero")',
+    "- [Rel Abbey](../Locations/Abbey%20of%20Saint%20Iphicrates.md#Chapel)",
+    "- Inline `[[z_player_facing/Campaigns/The Condemned/Heroes/Scott]]`",
+    "```markdown",
+    "[[z_player_facing/Campaigns/The Condemned/Heroes/Scott]]",
+    "```",
+  ].join("\n")
+
+  const expected = [
+    "- [[Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates|the Abbey]]",
+    "- [[Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md#Inner Sanctum|Sanctum]]",
+    "- [[Campaigns/The Condemned/Heroes/Lucien Vale|Lucien]]",
+    "- ![[Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates]]",
+    "| [[Campaigns/The Condemned/Heroes/Lucien Vale\\|Scott]] |",
+    "- [Abbey](<Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md>)",
+    '- [Lucien](Campaigns/The%20Condemned/Heroes/Lucien%20Vale.md "Hero")',
+    "- [Rel Abbey](../Locations/Capital/Abbey%20of%20Saint%20Iphicrates.md#Chapel)",
+    "- Inline `[[z_player_facing/Campaigns/The Condemned/Heroes/Scott]]`",
+    "```markdown",
+    "[[z_player_facing/Campaigns/The Condemned/Heroes/Scott]]",
+    "```",
+  ].join("\n")
+
+  assert.equal(
+    rewritePlayerFacingLinks(input, "z_player_facing", {
+      pathRemap,
+      sourceRelPosix: "Campaigns/The Condemned/Session Journals/2026-12-01.md",
+      destRelPosix: "Campaigns/The Condemned/Session Journals/2026-12-01.md",
+    }),
+    expected,
+  )
+})
+
+test("remapPublishedLink rewrites bare and wikilink marker targets", () => {
+  const pathRemap = {
+    "Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates.md":
+      "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates.md",
+  }
+
+  assert.equal(
+    remapPublishedLink(
+      "z_player_facing/Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates",
+      {
+        pathRemap,
+      },
+    ),
+    "Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates",
+  )
+  assert.equal(
+    remapPublishedLink(
+      "[[Campaigns/The Condemned/Locations/Abbey of Saint Iphicrates#Map|Abbey]]",
+      {
+        pathRemap,
+      },
+    ),
+    "[[Campaigns/The Condemned/Locations/Capital/Abbey of Saint Iphicrates#Map|Abbey]]",
+  )
+  assert.equal(
+    remapPublishedLink("https://example.com/abbey", { pathRemap }),
+    "https://example.com/abbey",
   )
 })
