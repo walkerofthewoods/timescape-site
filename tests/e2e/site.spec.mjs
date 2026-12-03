@@ -219,15 +219,28 @@ test("Vasloria map fits a mobile viewport", async ({ page, baseURL }) => {
   expect(sidebarBox).not.toBeNull()
 
   const scrollDelta = btnBox.y + btnBox.height / 2 - (sidebarBox.y + sidebarBox.height / 2)
-  await page.evaluate((delta) => window.scrollBy(0, delta), scrollDelta)
+  await page.evaluate((delta) => {
+    const body = document.querySelector("#quartz-body")
+    const neededPadding = Math.max(
+      0,
+      Math.ceil(delta - (document.documentElement.scrollHeight - window.innerHeight)) + 64,
+    )
+    if (body && neededPadding > 0) {
+      body.style.paddingBottom = `${neededPadding}px`
+    }
+    window.scrollBy(0, delta)
+  }, scrollDelta)
   const overlappedBox = await resetButton.boundingBox()
+  const stickySidebarBox = await mobileSidebar.boundingBox()
   expect(overlappedBox).not.toBeNull()
+  expect(stickySidebarBox).not.toBeNull()
+  const probeX = overlappedBox.x + overlappedBox.width / 2
+  const probeY = overlappedBox.y + overlappedBox.height / 2
+  expect(probeY).toBeGreaterThanOrEqual(stickySidebarBox.y)
+  expect(probeY).toBeLessThanOrEqual(stickySidebarBox.y + stickySidebarBox.height)
   const hitInSidebar = await page.evaluate(
     ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".sidebar.left")),
-    {
-      x: overlappedBox.x + overlappedBox.width / 2,
-      y: overlappedBox.y + overlappedBox.height / 2,
-    },
+    { x: probeX, y: probeY },
   )
   expect(hitInSidebar).toBe(true)
 
