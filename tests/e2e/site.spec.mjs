@@ -228,7 +228,7 @@ test("Vasloria map fits a mobile viewport", async ({ page, baseURL }) => {
     if (body && neededPadding > 0) {
       body.style.paddingBottom = `${neededPadding}px`
     }
-    window.scrollBy(0, delta)
+    window.scrollBy({ top: delta, left: 0, behavior: "instant" })
   }, scrollDelta)
   const overlappedBox = await resetButton.boundingBox()
   const stickySidebarBox = await mobileSidebar.boundingBox()
