@@ -739,6 +739,16 @@ blockquote {
 
       & > p {
         margin: 0.5rem 0.9rem;
+
+        &:has(> img:only-child) {
+          text-align: center;
+        }
+      }
+
+      & > p > img:only-child,
+      & > img {
+        display: block;
+        margin: 0 auto;
       }
 
       .table-container {

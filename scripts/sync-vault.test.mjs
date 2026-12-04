@@ -980,3 +980,40 @@ test("syncVault remaps stale player-facing links and map markers after Obsidian 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("syncVault copies extra overrides files when absent from vault and lets vault files win", () => {
+  const { root, vault, content, fallbackIndex } = createFixtureWorkspace()
+  try {
+    writeFixtureFile(
+      root,
+      "overrides/About/index.md",
+      "---\ntitle: About\npublish: true\n---\n\nOverride About\n",
+    )
+
+    syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    const aboutPath = join(content, "About", "index.md")
+    assert.ok(existsSync(aboutPath))
+    assert.match(readFileSync(aboutPath, "utf8"), /Override About/)
+
+    writeFixtureFile(
+      vault,
+      "z_player_facing/About/index.md",
+      "---\ntitle: About\npublish: true\n---\n\nVault About\n",
+    )
+
+    syncVault({
+      vaultDirectory: vault,
+      contentDirectory: content,
+      fallbackIndexPath: fallbackIndex,
+    })
+
+    assert.match(readFileSync(aboutPath, "utf8"), /Vault About/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  findLatestSessionJournal,
   remapPublishedLink,
+  resolveLatestSessionTokens,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -189,4 +191,31 @@ test("remapPublishedLink rewrites bare and wikilink marker targets", () => {
     remapPublishedLink("https://example.com/abbey", { pathRemap }),
     "https://example.com/abbey",
   )
+})
+
+test("findLatestSessionJournal and resolveLatestSessionTokens pick the newest dated journal", () => {
+  const paths = [
+    "Campaigns/The Condemned/Session Journals/Prologue.md",
+    "Campaigns/The Condemned/Session Journals/2026-12-01.md",
+    "Campaigns/The Condemned/Session Journals/2026-12-08.md",
+    "Campaigns/The Condemned/Session Journals/index.md",
+  ]
+
+  const latest = findLatestSessionJournal(paths, "Campaigns/The Condemned/Session Journals")
+  assert.equal(latest?.baseName, "2026-12-08")
+
+  const rendered = resolveLatestSessionTokens(
+    "**Latest Session Log:** {{LATEST_SESSION:Campaigns/The Condemned/Session Journals}}",
+    paths,
+  )
+  assert.equal(
+    rendered,
+    "**Latest Session Log:** [[Campaigns/The Condemned/Session Journals/2026-12-08|2026-12-08]]",
+  )
+
+  const empty = resolveLatestSessionTokens(
+    "{{LATEST_SESSION:Campaigns/Other/Session Journals}}",
+    paths,
+  )
+  assert.equal(empty, "*(No session journals published yet)*")
 })

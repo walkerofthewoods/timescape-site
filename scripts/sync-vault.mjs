@@ -26,6 +26,7 @@ import {
 } from "./vault/maps.mjs"
 import {
   remapPublishedLink,
+  resolveLatestSessionTokens,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -62,6 +63,7 @@ export {
   normalizeReference,
   readVaultGitTimestamps,
   remapPublishedLink,
+  resolveLatestSessionTokens,
   resolveObsidianInlineFields,
   resolvePublishedRelPath,
   rewritePlayerFacingLinks,
@@ -81,6 +83,9 @@ export function syncVault({
   allowedAssetDirs = parseAllowedAssetDirs(process.env.TIMESCAPE_ASSET_DIRS),
   ignoredPlayerFacingDirs = DEFAULT_IGNORED_PLAYER_FACING_DIRS,
   fallbackIndexPath = join(siteDirectory, "overrides", "index.md"),
+  overridesDirectory = fallbackIndexPath
+    ? dirname(resolve(fallbackIndexPath))
+    : join(siteDirectory, "overrides"),
 } = {}) {
   if (!vaultDirectory) {
     throw new Error("Vault directory is required.")
@@ -140,6 +145,20 @@ export function syncVault({
     desiredFiles.set("index.md", resolve(fallbackIndexPath))
   }
 
+  if (
+    overridesDirectory &&
+    existsSync(overridesDirectory) &&
+    statSync(overridesDirectory).isDirectory()
+  ) {
+    const resolvedOverrides = resolve(overridesDirectory)
+    for (const overrideFile of walkFiles(resolvedOverrides)) {
+      const relPosix = relative(resolvedOverrides, overrideFile).replaceAll("\\", "/")
+      if (!desiredFiles.has(relPosix)) {
+        desiredFiles.set(relPosix, overrideFile)
+      }
+    }
+  }
+
   // 2. Transform Markdown once and resolve referenced assets & Zoom Map sidecars
   const shortestPathIndex = buildShortestPathIndex([playerFacingDirectory, ...allowedAssetDirPaths])
   const context = {
@@ -159,7 +178,7 @@ export function syncVault({
     let cached = transformedMarkdownByPath.get(sourcePath)
     if (cached === undefined) {
       const relInfo = sourceRelByPath.get(sourcePath)
-      cached = transformPlayerFacingMarkdown(readFileSync(sourcePath, "utf8"), {
+      const transformed = transformPlayerFacingMarkdown(readFileSync(sourcePath, "utf8"), {
         sourcePath,
         vaultDirectory: resolvedVault,
         playerFacingDirName,
@@ -167,6 +186,7 @@ export function syncVault({
         sourceRelPosix: relInfo?.sourceRelPosix ?? null,
         destRelPosix: relInfo?.destRelPosix ?? null,
       })
+      cached = resolveLatestSessionTokens(transformed, desiredFiles.keys())
       transformedMarkdownByPath.set(sourcePath, cached)
     }
     return cached

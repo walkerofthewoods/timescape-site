@@ -89,7 +89,7 @@ test("homepage, explorer sidebar, and SPA navigation work without errors", async
 
   expect(response?.status()).toBe(200)
   await expect(page.locator("h1.article-title")).toHaveText("The Timescape")
-  await expect(page.locator("article a")).toHaveCount(0)
+  await expect(page.locator("article a.broken")).toHaveCount(0)
   await expect(page.locator(".explorer button.desktop-explorer")).toBeHidden()
   await expect(page.locator(".giscus")).toHaveCount(0)
   await assertToolbarAligned(page)

@@ -621,3 +621,56 @@ export function transformPlayerFacingMarkdown(
     destRelPosix,
   })
 }
+
+const DATED_JOURNAL_RE = /^(\d{4}-\d{2}-\d{2})$/
+const LATEST_SESSION_TOKEN_RE = /\{\{LATEST_SESSION:([^}\n]+)\}\}/g
+
+/**
+ * List all non-index Markdown notes directly inside `folderPrefix` from content-relative POSIX paths.
+ */
+export function findFolderNotes(relPosixPaths, folderPrefix) {
+  const normalizedPrefix = folderPrefix.replaceAll("\\", "/").replace(/^\/+|\/+$/g, "")
+  const prefixWithSlash = normalizedPrefix ? `${normalizedPrefix}/` : ""
+
+  const notes = []
+  for (const rawPath of relPosixPaths) {
+    const relPosix = rawPath.replaceAll("\\", "/")
+    if (!relPosix.startsWith(prefixWithSlash)) continue
+    const rest = relPosix.slice(prefixWithSlash.length)
+    if (!rest || rest.includes("/") || !rest.toLowerCase().endsWith(".md")) continue
+    const baseName = rest.slice(0, -3)
+    if (baseName.toLowerCase() === "index") continue
+    notes.push({ relPosix, baseName, noExt: relPosix.slice(0, -3) })
+  }
+
+  notes.sort((a, b) => a.baseName.localeCompare(b.baseName))
+  return notes
+}
+
+/**
+ * Find the most recent Markdown journal inside `folderPrefix` from a list of content-relative
+ * POSIX paths. Prefers `YYYY-MM-DD.md` filenames (newest date first), falling back to the last
+ * non-index Markdown file in descending lexicographical order.
+ */
+export function findLatestSessionJournal(relPosixPaths, folderPrefix) {
+  const candidates = findFolderNotes(relPosixPaths, folderPrefix)
+  if (candidates.length === 0) return null
+
+  const dated = candidates.filter((entry) => DATED_JOURNAL_RE.test(entry.baseName))
+  const pool = dated.length > 0 ? dated : candidates
+  pool.sort((a, b) => b.baseName.localeCompare(a.baseName))
+  return pool[0]
+}
+
+/**
+ * Replace `{{LATEST_SESSION:<folder>}}` tokens with a wikilink to the newest journal in `<folder>`.
+ */
+export function resolveLatestSessionTokens(markdown, relPosixPaths) {
+  if (!markdown.includes("{{LATEST_SESSION:")) return markdown
+  return markdown.replace(LATEST_SESSION_TOKEN_RE, (_match, rawFolder) => {
+    const folder = rawFolder.trim()
+    const latest = findLatestSessionJournal(relPosixPaths, folder)
+    if (!latest) return "*(No session journals published yet)*"
+    return `[[${latest.noExt}|${latest.baseName}]]`
+  })
+}
