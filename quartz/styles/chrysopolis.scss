@@ -869,6 +869,95 @@ pre {
   display: none;
 }
 
+// -----------------------------------------------------------------------------
+// Session Journal Prev/Next Navigation
+// -----------------------------------------------------------------------------
+
+.page .session-journal-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin: 1.25rem 0 0.5rem;
+
+  a.session-journal-nav__link {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.85rem 1rem;
+    background-color: var(--chrys-surface);
+    border: 1px solid var(--chrys-sidebar-edge);
+    border-radius: 8px;
+    text-decoration: none;
+    line-height: 1.35;
+    color: var(--darkgray);
+    transition:
+      border-color 0.16s ease,
+      background-color 0.16s ease,
+      box-shadow 0.16s ease,
+      transform 0.16s ease;
+
+    &:hover,
+    &:focus-visible {
+      background-color: var(--chrys-surface-inset);
+      border-color: var(--chrys-gold);
+      box-shadow: var(--chrys-shadow);
+      transform: translateY(-1px);
+      color: var(--dark);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--chrys-gold);
+      outline-offset: 2px;
+    }
+
+    &--prev {
+      grid-column: 1;
+      text-align: left;
+      align-items: flex-start;
+    }
+
+    &--next {
+      grid-column: 2;
+      text-align: right;
+      align-items: flex-end;
+    }
+  }
+
+  .session-journal-nav__eyebrow {
+    font-family: var(--headerFont);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--gray);
+  }
+
+  a.session-journal-nav__link:hover .session-journal-nav__eyebrow,
+  a.session-journal-nav__link:focus-visible .session-journal-nav__eyebrow {
+    color: var(--secondary);
+  }
+
+  .session-journal-nav__title {
+    font-family: var(--bodyFont);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--dark);
+    word-break: break-word;
+  }
+}
+
+@media all and ($mobile) {
+  .page .session-journal-nav {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+
+    a.session-journal-nav__link--prev,
+    a.session-journal-nav__link--next {
+      grid-column: auto;
+    }
+  }
+}
+
 .giscus {
   margin-top: 2rem;
 }

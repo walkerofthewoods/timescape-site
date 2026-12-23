@@ -369,3 +369,69 @@ test("session journals sort newest first with Prologue at the bottom in explorer
   expect(explorerTitles).toEqual(folderTitles)
   health.assertClean()
 })
+
+test("session journals render previous/next navigation above comments and navigate chronologically", async ({
+  page,
+  baseURL,
+}) => {
+  const health = await trackPageHealth(page, baseURL)
+  await page.goto("campaigns/the-condemned/session-journals/", {
+    waitUntil: "domcontentloaded",
+  })
+
+  await expect(page.locator("nav.session-journal-nav")).toHaveCount(0)
+
+  const folderLinks = page.locator("ul.section-ul li.section-li .desc a.internal")
+  await expect.poll(() => folderLinks.count()).toBeGreaterThanOrEqual(3)
+  const newestFirst = await folderLinks.evaluateAll((els) =>
+    els.map((el) => ({
+      title: (el.textContent ?? "").trim(),
+      url: new URL(el.getAttribute("href") ?? "", document.baseURI).href,
+    })),
+  )
+  const chronological = [...newestFirst].reverse()
+
+  await page.goto(chronological[0].url, { waitUntil: "domcontentloaded" })
+  const nav = page.locator(".page-footer nav.session-journal-nav")
+  await expect(nav).toBeVisible()
+
+  const navPrecedesComments = await page.evaluate(() => {
+    const navEl = document.querySelector(".page-footer nav.session-journal-nav")
+    const commentsEl = document.querySelector(".giscus")
+    if (!navEl || !commentsEl) return false
+    return Boolean(navEl.compareDocumentPosition(commentsEl) & Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  expect(navPrecedesComments).toBe(true)
+
+  await expect(nav.locator("a.session-journal-nav__link--prev")).toHaveCount(0)
+  const firstNext = nav.locator("a.session-journal-nav__link--next")
+  await expect(firstNext).toBeVisible()
+  await expect(firstNext).toContainText(chronological[1].title)
+
+  await firstNext.click()
+  await expect(page.locator("h1.article-title")).toHaveText(chronological[1].title)
+  await expect(nav.locator("a.session-journal-nav__link--prev")).toContainText(
+    chronological[0].title,
+  )
+  await expect(nav.locator("a.session-journal-nav__link--next")).toContainText(
+    chronological[2].title,
+  )
+
+  await page.goto(chronological[chronological.length - 1].url, {
+    waitUntil: "domcontentloaded",
+  })
+  await expect(nav.locator("a.session-journal-nav__link--prev")).toContainText(
+    chronological[chronological.length - 2].title,
+  )
+  await expect(nav.locator("a.session-journal-nav__link--next")).toHaveCount(0)
+
+  await page.goto("./", { waitUntil: "domcontentloaded" })
+  await expect(page.locator("nav.session-journal-nav")).toHaveCount(0)
+
+  await page.goto("campaigns/the-condemned/locations/capital/capital", {
+    waitUntil: "domcontentloaded",
+  })
+  await expect(page.locator("nav.session-journal-nav")).toHaveCount(0)
+
+  health.assertClean()
+})

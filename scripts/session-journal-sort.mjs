@@ -143,3 +143,68 @@ export function folderPageSortFn(f1, f2) {
   const f2Title = (f2.frontmatter?.title ?? "").toLowerCase()
   return f1Title.localeCompare(f2Title)
 }
+
+function getParentFolder(slug) {
+  const normalized = (slug ?? "").replace(/^\/+|\/+$/g, "")
+  if (!normalized || isFolderSlug(normalized) || !isInSessionJournals(normalized)) {
+    return null
+  }
+  const segments = normalized.split("/")
+  if (segments.length < 2) return null
+  return segments.slice(0, -1).join("/")
+}
+
+function compareSessionJournalsChronological(f1, f2) {
+  const f1Slug = f1.slug ?? ""
+  const f2Slug = f2.slug ?? ""
+  const aSeg = f1Slug.split("/").pop() ?? ""
+  const bSeg = f2Slug.split("/").pop() ?? ""
+  const aInfo = classifySessionJournal(aSeg, f1.frontmatter?.title ?? "")
+  const bInfo = classifySessionJournal(bSeg, f2.frontmatter?.title ?? "")
+
+  if (aInfo.tier !== bInfo.tier) return bInfo.tier - aInfo.tier
+  if (aInfo.tier === 0) {
+    const dateDiff = aInfo.date.localeCompare(bInfo.date)
+    if (dateDiff !== 0) return dateDiff
+  }
+  const labelDiff = aInfo.label.localeCompare(bInfo.label, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  })
+  if (labelDiff !== 0) return labelDiff
+  return f1Slug.localeCompare(f2Slug, undefined, { numeric: true, sensitivity: "base" })
+}
+
+/**
+ * Returns chronological `{ previous, next }` siblings for a Session Journal page within
+ * the same `Session Journals` folder (Prologue first -> undated -> oldest -> newest).
+ */
+export function getSessionJournalNeighbors(currentFile, allFiles) {
+  if (!currentFile?.slug || !Array.isArray(allFiles)) return null
+  const currentFolder = getParentFolder(currentFile.slug)
+  if (!currentFolder) return null
+
+  const currentFolderKey = currentFolder.toLowerCase()
+  const currentSlugKey = currentFile.slug.toLowerCase()
+  const seen = new Set()
+  const siblings = []
+
+  for (const file of allFiles) {
+    if (!file?.slug) continue
+    const folder = getParentFolder(file.slug)
+    if (!folder || folder.toLowerCase() !== currentFolderKey) continue
+    const slugKey = file.slug.toLowerCase()
+    if (seen.has(slugKey)) continue
+    seen.add(slugKey)
+    siblings.push(file)
+  }
+
+  siblings.sort(compareSessionJournalsChronological)
+  const currentIndex = siblings.findIndex((f) => f.slug.toLowerCase() === currentSlugKey)
+  if (currentIndex === -1 || siblings.length <= 1) return null
+
+  return {
+    previous: currentIndex > 0 ? siblings[currentIndex - 1] : null,
+    next: currentIndex < siblings.length - 1 ? siblings[currentIndex + 1] : null,
+  }
+}
