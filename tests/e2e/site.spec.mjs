@@ -311,3 +311,61 @@ test("session journal infobox table renders resolved values without horizontal o
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth)
   health.assertClean()
 })
+
+test("session journals sort newest first with Prologue at the bottom in explorer and folder page", async ({
+  page,
+  baseURL,
+}) => {
+  const health = await trackPageHealth(page, baseURL)
+  await page.goto("campaigns/the-condemned/session-journals/", {
+    waitUntil: "domcontentloaded",
+  })
+
+  const explorerLinks = page.locator(
+    '[data-folderpath="campaigns/the-condemned/session-journals/index"] + .folder-outer a.nav-file-title',
+  )
+  await expect.poll(() => explorerLinks.count()).toBeGreaterThanOrEqual(2)
+  const explorerTitles = (await explorerLinks.allInnerTexts()).map((text) => text.trim())
+
+  const folderLinks = page.locator("ul.section-ul li.section-li .desc a.internal")
+  await expect.poll(() => folderLinks.count()).toBeGreaterThanOrEqual(2)
+  const folderTitles = (await folderLinks.allInnerTexts()).map((text) => text.trim())
+
+  const dateRe = /^(\d{4}-\d{2}-\d{2})(?:$|[\s_-])/
+  const prologueRe = /^prologue(?:$|[\s_-])/i
+
+  for (const titles of [explorerTitles, folderTitles]) {
+    expect(titles.length).toBeGreaterThanOrEqual(2)
+
+    let seenNonDated = false
+    let prevDate = null
+    for (const title of titles) {
+      const match = title.match(dateRe)
+      if (match) {
+        expect(
+          seenNonDated,
+          `dated journal "${title}" should appear before non-dated entries`,
+        ).toBe(false)
+        if (prevDate !== null) {
+          expect(
+            prevDate.localeCompare(match[1]),
+            `expected "${prevDate}" to appear before or equal to "${match[1]}"`,
+          ).toBeGreaterThanOrEqual(0)
+        }
+        prevDate = match[1]
+      } else {
+        seenNonDated = true
+      }
+    }
+
+    const prologueIndex = titles.findIndex((title) => prologueRe.test(title))
+    if (prologueIndex !== -1) {
+      expect(prologueIndex, `expected Prologue last in ${JSON.stringify(titles)}`).toBe(
+        titles.length - 1,
+      )
+    }
+  }
+
+  expect(explorerTitles).toEqual(folderTitles)
+  health.assertClean()
+})
