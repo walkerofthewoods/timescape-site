@@ -157,19 +157,10 @@ export function prefixMapAssetUrls(html, basePath, { resolveMarkerHref } = {}) {
         changed = true
       }
 
-      if (
-        !prefix ||
-        typeof image.url !== "string" ||
-        !image.url.startsWith("/") ||
-        image.url.startsWith("//") ||
-        image.url === prefix ||
-        image.url.startsWith(`${prefix}/`)
-      ) {
-        continue
+      if (prefix && typeof image.url === "string" && image.url.startsWith(`${prefix}/`)) {
+        image.url = image.url.slice(prefix.length)
+        changed = true
       }
-
-      image.url = `${prefix}${image.url}`
-      changed = true
     }
 
     return changed

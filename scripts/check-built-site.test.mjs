@@ -26,7 +26,7 @@ function createValidSiteFixture() {
     root,
     "map.html",
     `<html><body><h1>Map</h1><div class="ttrpg-map-root" data-qz-ttrpg-map-cfg="${encodeAttr({
-      resolvedImageUrls: [{ url: "/timescape-site/z_Assets/map.jpg" }],
+      resolvedImageUrls: [{ url: "/z_Assets/map.jpg" }],
     })}" data-qz-ttrpg-map-data="${encodeAttr({ markers: [] })}"></div></body></html>`,
   )
   writeSiteFile(root, "404.html", "<html><body><p>Not Found</p></body></html>")
@@ -69,7 +69,9 @@ test("checkBuiltSite catches broken links, missing media, missing headings, and 
         '<img src="./z_Assets/missing.png"/>',
         `<div class="ttrpg-map-root" data-qz-ttrpg-map-error="markers-missing" data-qz-ttrpg-map-cfg="${encodeAttr(
           {
-            resolvedImageUrls: [{ url: "/z_Assets/map.jpg", sourcePath: "C:\\secret\\map.jpg" }],
+            resolvedImageUrls: [
+              { url: "/timescape-site/z_Assets/map.jpg", sourcePath: "C:\\secret\\map.jpg" },
+            ],
           },
         )}"></div>`,
         "</body></html>",
@@ -83,7 +85,9 @@ test("checkBuiltSite catches broken links, missing media, missing headings, and 
     assert.ok(result.errors.some((e) => e.includes('error state "markers-missing"')))
     assert.ok(result.errors.some((e) => e.includes("missing data-qz-ttrpg-map-data")))
     assert.ok(result.errors.some((e) => e.includes("leaks local sourcePath")))
-    assert.ok(result.errors.some((e) => e.includes('missing basePath "/timescape-site/"')))
+    assert.ok(
+      result.errors.some((e) => e.includes('should not include basePath "/timescape-site/"')),
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -157,7 +161,7 @@ test("checkBuiltSite validates map marker links and flags leaked hidden/GM layer
       validRoot,
       "map.html",
       `<html><body><h1>Map</h1><div class="ttrpg-map-root" data-qz-ttrpg-map-cfg="${encodeAttr({
-        resolvedImageUrls: [{ url: "/timescape-site/z_Assets/map.jpg" }],
+        resolvedImageUrls: [{ url: "/z_Assets/map.jpg" }],
       })}" data-qz-ttrpg-map-data="${encodeAttr({
         layers: [{ id: "default", name: "Default", visible: true }],
         markers: [{ id: "m1", resolvedHref: "/timescape-site/locations/capital/" }],
@@ -175,7 +179,7 @@ test("checkBuiltSite validates map marker links and flags leaked hidden/GM layer
       badRoot,
       "map.html",
       `<html><body><h1>Map</h1><div class="ttrpg-map-root" data-qz-ttrpg-map-cfg="${encodeAttr({
-        resolvedImageUrls: [{ url: "/timescape-site/z_Assets/map.jpg" }],
+        resolvedImageUrls: [{ url: "/z_Assets/map.jpg" }],
       })}" data-qz-ttrpg-map-data="${encodeAttr({
         layers: [{ id: "gm-only", name: "GM Only", visible: false }],
         markers: [{ id: "m_broken", resolvedHref: "/timescape-site/missing-note" }],

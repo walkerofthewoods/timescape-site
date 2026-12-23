@@ -26,17 +26,27 @@ function mapConfig(html) {
   return JSON.parse(encoded.replace(/&quot;/g, '"').replace(/&amp;/g, "&"))
 }
 
-test("prefixes root-relative map assets with the project base path and strips sourcePath", () => {
+test("keeps root-relative map assets site-root-relative, strips redundant basePath, and strips sourcePath", () => {
   const output = prefixMapAssetUrls(
     mapHtml("/z_Assets/world map.jpg", { sourcePath: "C:\\vault\\z_Assets\\world map.jpg" }),
     "/timescape-site",
   )
   const image = mapConfig(output).resolvedImageUrls[0]
-  assert.equal(image.url, "/timescape-site/z_Assets/world map.jpg")
+  assert.equal(image.url, "/z_Assets/world map.jpg")
   assert.equal("sourcePath" in image, false)
+
+  const prefixedOutput = prefixMapAssetUrls(
+    mapHtml("/timescape-site/z_Assets/world map.jpg", {
+      sourcePath: "C:\\vault\\z_Assets\\world map.jpg",
+    }),
+    "/timescape-site",
+  )
+  const prefixedImage = mapConfig(prefixedOutput).resolvedImageUrls[0]
+  assert.equal(prefixedImage.url, "/z_Assets/world map.jpg")
+  assert.equal("sourcePath" in prefixedImage, false)
 })
 
-test("strips sourcePath even when basePath is empty and leaves already-prefixed URLs unchanged", () => {
+test("strips sourcePath when basePath is empty and leaves non-matching prefixed URLs unchanged", () => {
   const rootOutput = prefixMapAssetUrls(
     mapHtml("/z_Assets/world.jpg", { sourcePath: "/tmp/vault/world.jpg" }),
     "",
@@ -47,7 +57,9 @@ test("strips sourcePath even when basePath is empty and leaves already-prefixed 
 
   const alreadyPrefixed = mapHtml("/timescape-site/z_Assets/world.jpg")
   assert.equal(prefixMapAssetUrls(alreadyPrefixed, ""), alreadyPrefixed)
-  assert.equal(prefixMapAssetUrls(alreadyPrefixed, "/timescape-site"), alreadyPrefixed)
+
+  const rootRelative = mapHtml("/z_Assets/world.jpg")
+  assert.equal(prefixMapAssetUrls(rootRelative, "/timescape-site"), rootRelative)
 })
 
 test("fixMapAssetPaths handles both valueless and valued data-basepath attributes", async () => {
@@ -81,7 +93,7 @@ test("fixMapAssetPaths handles both valueless and valued data-basepath attribute
     assert.equal("sourcePath" in serveImg, false)
 
     const buildImg = mapConfig(readFileSync(valuedPath, "utf8")).resolvedImageUrls[0]
-    assert.equal(buildImg.url, "/timescape-site/z_Assets/world.jpg")
+    assert.equal(buildImg.url, "/z_Assets/world.jpg")
     assert.equal("sourcePath" in buildImg, false)
   } finally {
     rmSync(dir, { recursive: true, force: true })

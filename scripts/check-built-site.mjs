@@ -193,8 +193,10 @@ function verifyMapNode(mapNode, pagePath, outputDirectory, basePath, errors) {
       errors.push(`${pagePath}: map image entry is missing url`)
       continue
     }
-    if (basePath && !image.url.startsWith(`${basePath}/`)) {
-      errors.push(`${pagePath}: map asset url "${image.url}" is missing basePath "${basePath}/"`)
+    if (basePath && image.url.startsWith(`${basePath}/`)) {
+      errors.push(
+        `${pagePath}: map asset url "${image.url}" should not include basePath "${basePath}/" (resolved via quartzStaticUrl)`,
+      )
     }
     if (!isInternalTargetValid(image.url, pagePath, outputDirectory, basePath)) {
       errors.push(`${pagePath}: map asset missing in output: ${image.url}`)
