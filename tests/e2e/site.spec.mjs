@@ -428,9 +428,11 @@ test("session journals render previous/next navigation above comments and naviga
   await page.goto("./", { waitUntil: "domcontentloaded" })
   await expect(page.locator("nav.session-journal-nav")).toHaveCount(0)
 
-  await page.goto("campaigns/the-condemned/locations/capital/capital", {
-    waitUntil: "domcontentloaded",
-  })
+  const nonJournalResponse = await page.goto(
+    "campaigns/the-condemned/locations/capital/the-cauldron",
+    { waitUntil: "domcontentloaded" },
+  )
+  expect(nonJournalResponse?.status()).toBe(200)
   await expect(page.locator("nav.session-journal-nav")).toHaveCount(0)
 
   health.assertClean()
